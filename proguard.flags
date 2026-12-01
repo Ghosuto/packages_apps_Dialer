@@ -10,3 +10,7 @@
 -keep public class com.android.dialer.voip.VoipSettingsFragment {
   public <init>();
 }
+
+# Linphone loads optional push support only when Firebase is available.
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**

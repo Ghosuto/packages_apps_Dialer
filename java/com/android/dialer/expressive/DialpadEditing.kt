@@ -18,9 +18,11 @@ package com.android.dialer.expressive
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.android.dialer.sip.SipAccounts
 
 internal fun sanitizeDialpadNumber(number: String): String =
-    number.filter { it.isDigit() || it in "+*#,;" }.take(128)
+    if (SipAccounts.isAddress(number.trimStart())) number.trim().take(256)
+    else number.filter { it.isDigit() || it in "+*#,;" }.take(128)
 
 internal fun normalizeDialpadInput(value: TextFieldValue): TextFieldValue {
     val text = sanitizeDialpadNumber(value.text)

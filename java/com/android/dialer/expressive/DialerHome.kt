@@ -67,7 +67,8 @@ fun DialerHome(
     onSettings: () -> Unit,
     onCopy: (String) -> Unit, onShare: (String) -> Unit, onEditContact: (Person) -> Unit,
     onPhoto: (String) -> Unit, onRemovePhoto: (String) -> Unit,
-    onAutoRecording: (String, Boolean, (Boolean) -> Unit) -> Unit
+    onAutoRecording: (String, Boolean, (Boolean) -> Unit) -> Unit,
+    onSipCall: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val openVoipContact = rememberVoipContactOpener()
@@ -367,7 +368,8 @@ fun DialerHome(
     }
     if (keypad) DialpadSheet(data.people, speedDial, digits, bottomDialpadBackspace,
         onDismiss = { onKeypad(false) }, onDigits = onDigits, onCall = onCall,
-        onVoicemail = onVoicemail, onAddContact = onAddContact, onSpeedDial = onSpeedDial)
+        onVoicemail = onVoicemail, onAddContact = onAddContact, onSpeedDial = onSpeedDial,
+        onSipCall = onSipCall)
     person?.let { selected ->
         val updated = data.people.firstOrNull { it.id == selected.id && it.number == selected.number } ?: selected
         NumberActionsDialog(updated.name, updated.number, updated.starred, true,

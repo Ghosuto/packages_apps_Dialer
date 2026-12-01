@@ -102,6 +102,7 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-permission android:name="lineageos.permission.WRITE_SETTINGS" />
 
@@ -189,6 +190,39 @@
             android:exported="false"
             android:label="@string/voip_recordings_title"
             android:theme="@style/Dialer.ThemeBase.NoActionBar" />
+
+        <activity
+            android:name="com.android.dialer.sip.SipSettingsActivity"
+            android:exported="false"
+            android:label="@string/sip_title"
+            android:theme="@style/Dialer.ThemeBase.NoActionBar" />
+
+        <service
+            android:name="com.android.dialer.sip.SipConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.android.dialer.sip.SipRegistrationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="@string/sip_background_service_description" />
+        </service>
+
+        <receiver
+            android:name="com.android.dialer.sip.SipBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name="com.android.contacts.common.dialog.CallSubjectDialog"
@@ -432,6 +466,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="tel" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.DIAL" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="sip" />
+                <data android:scheme="sips" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -199,6 +199,7 @@ private fun preferenceSymbol(pref: Preference): DialerSymbol {
     return when {
         route == "DisplayOptionsSettingsFragment" || key.contains("photo") -> DialerSymbol.Photo
         route == "SoundSettingsFragment" -> DialerSymbol.Speaker
+        key == "sip_accounts" -> DialerSymbol.Phone
         route == "CallHistoryBackupFragment" -> DialerSymbol.History
         key == "call_statistics" -> DialerSymbol.History
         route == "LookupSettingsFragment" || key.contains("lookup") -> DialerSymbol.Search

@@ -149,6 +149,18 @@ public abstract class TelecomUtil {
     return new ArrayList<>();
   }
 
+  /** Returns enabled calling accounts that accept the given URI scheme. */
+  public static List<PhoneAccountHandle> getCallCapablePhoneAccounts(Context context, String scheme) {
+    List<PhoneAccountHandle> matching = new ArrayList<>();
+    for (PhoneAccountHandle handle : getCallCapablePhoneAccounts(context)) {
+      PhoneAccount account = getPhoneAccount(context, handle);
+      if (account != null && account.supportsUriScheme(scheme)) {
+        matching.add(handle);
+      }
+    }
+    return matching;
+  }
+
   /** Return a list of phone accounts that are subscription/SIM accounts. */
   public static List<PhoneAccountHandle> getSubscriptionPhoneAccounts(Context context) {
     List<PhoneAccountHandle> subscriptionAccountHandles = new ArrayList<>();

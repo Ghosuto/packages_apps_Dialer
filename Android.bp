@@ -244,6 +244,7 @@ android_app {
         "dialer-apache-mime4j-core",
         "dialer-apache-mime4j-dom",
         "dialer-commons-io",
+        "dialer-linphone-sdk",
         "dialer-protos",
         "error_prone_annotations",
         "glide-annotation-and-compiler-prebuilt",

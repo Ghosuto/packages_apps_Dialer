@@ -46,6 +46,8 @@ import com.android.dialer.location.GeoUtil
 import com.android.dialer.main.MainActivityPeer
 import com.android.dialer.main.impl.MainActivity
 import com.android.dialer.precall.PreCall
+import com.android.dialer.sip.SipAccounts
+import com.android.dialer.sip.SipDialDialog
 import com.android.dialer.dialpadview.SpecialCharSequenceMgr
 import kotlinx.coroutines.*
 
@@ -59,6 +61,8 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
     private var query by mutableStateOf("")
     private var digits by mutableStateOf("")
     private var keypad by mutableStateOf(false)
+    private var sipAvailable by mutableStateOf(false)
+    private var sipTarget by mutableStateOf<String?>(null)
     private var compactFloatingBar by mutableStateOf(false)
     private var hideKeyboardOnScroll by mutableStateOf(true)
     private var groupContactsByName by mutableStateOf(true)
@@ -106,6 +110,7 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
             query = saveInstanceState.getString("expressive.query", "")
             digits = saveInstanceState.getString("expressive.digits", "")
             keypad = saveInstanceState.getBoolean("expressive.keypad")
+            sipTarget = saveInstanceState.getString("expressive.sip_target")
         } else onNewIntent(activity.intent)
         if (isTabHidden(tab)) tab = defaultTab()
         speedDial = speedDialStore.load()
@@ -122,6 +127,7 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
                         hiddenNavItems = hiddenNavItems,
                         onTab = { tab = it; query = "" }, onQuery = { query = it },
                         onDigits = { updateDigits(it) }, onKeypad = { keypad = it },
+                        onSipCall = if (sipAvailable) ({ target -> sipTarget = target }) else null,
                         onCall = { call(it) }, onVideo = { call(it, true) }, onVoicemail = { voicemail() },
                         onPermissions = { permissions.launch(arrayOf(Manifest.permission.READ_CONTACTS,
                             Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE,
@@ -176,18 +182,25 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
                             else mutate(action, completed)
                         },
                         onSettings = { launch(Intent(activity, ExpressiveSettingsActivity::class.java)) })
+                    sipTarget?.let { target ->
+                        key(target) { SipDialDialog(target) { sipTarget = null } }
+                    }
                 }
             }
         })
     }
     private fun updateDigits(value: String): String {
         digits = sanitizeDialpadNumber(value)
-        if ((digits.endsWith('#') || digits.endsWith('*')) &&
+        if (!SipAccounts.isAddress(digits) && (digits.endsWith('#') || digits.endsWith('*')) &&
             SpecialCharSequenceMgr.handleChars(activity, digits, null)) digits = ""
         return digits
     }
     private fun call(number: String, video: Boolean = false) {
         if (number.isBlank()) return
+        if (SipAccounts.isAddress(number.trim())) {
+            sipTarget = number.trim()
+            return
+        }
         PreCall.start(activity, CallIntentBuilder(number, CallInitiationType.Type.DIALPAD).setIsVideoCall(video))
     }
     private fun voicemail() {
@@ -244,6 +257,7 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
         }
     }
     override fun onActivityResume() {
+        sipAvailable = runCatching { SipAccounts.load(activity).accounts.any { it.enabled } }.getOrDefault(false)
         speedDial = speedDialStore.load()
         compactFloatingBar = PreferenceManager.getDefaultSharedPreferences(activity)
             .getBoolean("compact_floating_bar", false)
@@ -291,6 +305,15 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
             0 -> 1; 1 -> 0; 2 -> 3; 3 -> 4; else -> 0
         }
         if (intent.data?.scheme == "voicemail") { tab = 4; return }
+        val address = intent.data
+        if (address?.scheme == "sip" || address?.scheme == "sips") {
+            if (intent.action == Intent.ACTION_DIAL || intent.action == Intent.ACTION_VIEW) {
+                val target = address.schemeSpecificPart.orEmpty()
+                sipTarget = if (address.scheme == "sips") "sips:$target" else target
+                keypad = true
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_DIAL || intent.data?.scheme == "tel" || intent.getBooleanExtra("add_call_mode", false)) {
             keypad = true
             activity.lifecycleScope.launch {
@@ -309,6 +332,7 @@ class ExpressiveMainActivityPeer(private val activity: MainActivity) : MainActiv
         bundle.putString("expressive.photo_number", photoNumber)
         bundle.putInt("expressive.tab", tab); bundle.putString("expressive.query", query)
         bundle.putString("expressive.digits", digits); bundle.putBoolean("expressive.keypad", keypad)
+        bundle.putString("expressive.sip_target", sipTarget)
     }
     private fun isTabHidden(index: Int): Boolean {
         val key = when (index) {

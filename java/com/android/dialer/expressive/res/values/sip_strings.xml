@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sip_title">SIP accounts</string>
+    <string name="sip_settings_summary">Set up internet calling with a SIP provider or office phone system</string>
+    <string name="sip_empty">Add the account details from your SIP provider to start calling.</string>
+    <string name="sip_receive_calls">Receive SIP calls</string>
+    <string name="sip_receive_calls_summary">Keep enabled accounts registered in the background</string>
+    <string name="sip_listening">Listening for incoming SIP calls</string>
+    <string name="sip_add_account">Add SIP account</string>
+    <string name="sip_edit_account">Edit SIP account</string>
+    <string name="sip_label">Account name (optional)</string>
+    <string name="sip_username">Username</string>
+    <string name="sip_password">Password</string>
+    <string name="sip_host">SIP server</string>
+    <string name="sip_port">Port</string>
+    <string name="sip_proxy">Outbound proxy (optional)</string>
+    <string name="sip_transport">Transport</string>
+    <string name="sip_account_enabled">Enable %1$s</string>
+    <string name="sip_default">Default SIP account</string>
+    <string name="sip_set_default">Use as default for SIP calls</string>
+    <string name="sip_remove_account">Remove SIP account?</string>
+    <string name="sip_remove_account_detail">%1$s will be removed from this dialer.</string>
+    <string name="sip_android_accounts">Android calling accounts</string>
+    <string name="sip_android_accounts_summary">Allow your SIP account to place and receive calls</string>
+    <string name="sip_disabled">Disabled</string>
+    <string name="sip_telecom_disabled">Enable in Android calling accounts</string>
+    <string name="sip_ready">Available for outgoing calls</string>
+    <string name="sip_registering">Registering…</string>
+    <string name="sip_registered">Registered</string>
+    <string name="sip_registration_failed">Registration failed</string>
+    <string name="sip_registration_stopped">Background registration is stopped</string>
+    <string name="sip_settings_failed">Couldn’t update SIP accounts</string>
+    <string name="sip_call">SIP call</string>
+    <string name="sip_dialpad_action">SIP</string>
+    <string name="sip_call_target">SIP address or number</string>
+    <string name="sip_call_account">Calling account</string>
+    <string name="sip_call_setup_required">Add and enable a SIP account to make this call.</string>
+    <string name="sip_call_failed">Couldn’t connect the SIP call. Check your account and network.</string>
+    <string name="sip_emergency_use_phone">Use the regular call button for emergency calls.</string>
+    <string name="sip_microphone_needed">Allow microphone access for SIP calls.</string>
+    <string name="sip_background_service_description">Keeps user-enabled SIP accounts registered for incoming calls.</string>
+</resources>

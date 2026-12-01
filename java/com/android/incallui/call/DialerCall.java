@@ -603,7 +603,11 @@ public class DialerCall implements VideoTechListener {
     }
     if (PermissionsUtil.hasPermission(context, permission.READ_PHONE_STATE)) {
       updateIsVoiceMailNumber();
-      callCapableAccounts = telecomManager.getCallCapablePhoneAccounts();
+      String scheme = newHandle == null ? null : newHandle.getScheme();
+      callCapableAccounts =
+          TelecomUtil.getCallCapablePhoneAccounts(
+              context,
+              PhoneAccount.SCHEME_SIP.equals(scheme) ? PhoneAccount.SCHEME_SIP : PhoneAccount.SCHEME_TEL);
       countryIso = GeoUtil.getCurrentCountryIso(context);
     }
     Trace.endSection();
@@ -1360,7 +1364,9 @@ public class DialerCall implements VideoTechListener {
     if (callProviderLabel == null) {
       PhoneAccount account = getPhoneAccount();
       if (account != null && !TextUtils.isEmpty(account.getLabel())) {
-        if (callCapableAccounts != null && callCapableAccounts.size() > 1) {
+        Uri address = getHandle();
+        if ((address != null && PhoneAccount.SCHEME_SIP.equals(address.getScheme()))
+            || (callCapableAccounts != null && callCapableAccounts.size() > 1)) {
           callProviderLabel = account.getLabel().toString();
         }
       }

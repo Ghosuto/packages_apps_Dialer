@@ -32,3 +32,21 @@ java_import {
     jars: ["commons-io-2.13.0.jar"],
     sdk_version: "current",
 }
+
+license {
+    name: "dialer-linphone-sdk-license",
+    license_kinds: ["SPDX-license-identifier-AGPL-3.0-only"],
+    license_text: ["linphone-LICENSE"],
+    visibility: [":__subpackages__"],
+}
+
+// Voice-focused SDK from https://download.linphone.org/maven_repository/org/linphone/minimal/.
+// Corresponding source: https://gitlab.linphone.org/BC/public/linphone-sdk/-/tree/5.5.45
+android_library_import {
+    name: "dialer-linphone-sdk",
+    aars: ["linphone-sdk-android-5.5.45.aar"],
+    licenses: ["dialer-linphone-sdk-license"],
+    sdk_version: "current",
+    extract_jni: true,
+    static_libs: ["androidx.media_media"],
+}

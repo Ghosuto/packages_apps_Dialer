@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.dialer.R
+import com.android.dialer.sip.SipAccounts
 import kotlinx.coroutines.awaitCancellation
 
 private val DialpadSuggestionsHeight = 176.dp
@@ -48,7 +51,8 @@ private val DialpadSuggestionsHeight = 176.dp
 internal fun DialpadSheet(
     people: List<Person>, speedDial: Map<Int, SpeedDialEntry>, digits: String, bottomBackspace: Boolean,
     onDismiss: () -> Unit, onDigits: (String) -> String, onCall: (String) -> Unit,
-    onVoicemail: () -> Unit, onAddContact: (String) -> Unit, onSpeedDial: (Int) -> Unit
+    onVoicemail: () -> Unit, onAddContact: (String) -> Unit, onSpeedDial: (Int) -> Unit,
+    onSipCall: ((String) -> Unit)?
 ) {
     DialerModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -64,7 +68,8 @@ internal fun DialpadSheet(
             input = if (accepted == normalized.text) normalized else TextFieldValue(accepted, TextRange(accepted.length))
         }
         val numberMatches = remember(people, digits) {
-            if (digits.isBlank()) emptyList() else searchPeople(people, digits).take(3)
+            if (digits.isBlank() || SipAccounts.isAddress(digits)) emptyList()
+            else searchPeople(people, digits).take(3)
         }
         val keypad: @Composable () -> Unit = {
             DialerKeypad(onDigit = { updateInput(replaceDialpadSelection(input, it)) }, onLongDigit = { digit ->
@@ -89,9 +94,11 @@ internal fun DialpadSheet(
                             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
                         contentAlignment = Alignment.BottomCenter
                     ) {
-                        DialpadSuggestions(numberMatches, digits, onCall, onAddContact, grouped = true)
+                        if (!SipAccounts.isAddress(digits)) {
+                            DialpadSuggestions(numberMatches, digits, onCall, onAddContact, grouped = true)
+                        }
                     }
-                    DialpadNumberField(input, ::updateInput, inlineBackspace = false)
+                    DialpadNumberField(input, ::updateInput, inlineBackspace = false, onSipCall = onSipCall)
                     keypad()
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 16.dp).height(IntrinsicSize.Min),
@@ -102,8 +109,10 @@ internal fun DialpadSheet(
             }
         } else {
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-                DialpadNumberField(input, ::updateInput, inlineBackspace = true)
-                DialpadSuggestions(numberMatches, digits, onCall, onAddContact)
+                DialpadNumberField(input, ::updateInput, inlineBackspace = true, onSipCall = onSipCall)
+                if (!SipAccounts.isAddress(digits)) {
+                    DialpadSuggestions(numberMatches, digits, onCall, onAddContact)
+                }
                 keypad()
                 DialpadCallButton(digits, onCall, Modifier.fillMaxWidth().padding(vertical = 16.dp))
             }
@@ -112,9 +121,22 @@ internal fun DialpadSheet(
 }
 
 @Composable
-private fun DialpadNumberField(input: TextFieldValue, onInput: (TextFieldValue) -> Unit, inlineBackspace: Boolean) {
+private fun DialpadNumberField(
+    input: TextFieldValue,
+    onInput: (TextFieldValue) -> Unit,
+    inlineBackspace: Boolean,
+    onSipCall: ((String) -> Unit)?
+) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onSipCall != null) {
+                val sipCallLabel = stringResource(R.string.sip_call)
+                FilledTonalIconButton(onClick = { onSipCall(input.text) }) {
+                    Text(stringResource(R.string.sip_dialpad_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.semantics { contentDescription = sipCallLabel })
+                }
+            }
             InterceptPlatformTextInput(interceptor = { _, _ -> awaitCancellation() }) {
                 TextField(input, onInput, Modifier.weight(1f),
                     textStyle = MaterialTheme.typography.headlineLargeEmphasized.copy(

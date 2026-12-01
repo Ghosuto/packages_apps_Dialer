@@ -192,6 +192,14 @@ public class DialerSettingsActivity extends BaseActivity implements
       voipSettings.setIconSpaceReserved(false);
       getPreferenceScreen().addPreference(voipSettings);
 
+      Preference sipSettings = new Preference(getContext());
+      sipSettings.setKey("sip_accounts");
+      sipSettings.setTitle(R.string.sip_title);
+      sipSettings.setSummary(R.string.sip_settings_summary);
+      sipSettings.setIntent(new Intent(requireContext(), com.android.dialer.sip.SipSettingsActivity.class));
+      sipSettings.setIconSpaceReserved(false);
+      getPreferenceScreen().addPreference(sipSettings);
+
       final Preference callHistoryBackup = new Preference(getContext());
       callHistoryBackup.setTitle(R.string.call_history_backup_title);
       callHistoryBackup.setSummary(R.string.call_history_backup_summary);

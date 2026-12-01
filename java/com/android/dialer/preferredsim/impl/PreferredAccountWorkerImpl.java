@@ -56,6 +56,7 @@ import com.android.dialer.preferredsim.PreferredSimFallbackContract.PreferredSim
 import com.android.dialer.preferredsim.suggestion.SimSuggestionComponent;
 import com.android.dialer.preferredsim.suggestion.SuggestionProvider;
 import com.android.dialer.preferredsim.suggestion.SuggestionProvider.Suggestion;
+import com.android.dialer.telecom.TelecomUtil;
 import com.android.dialer.util.PermissionsUtil;
 
 import com.google.common.collect.ImmutableList;
@@ -90,7 +91,7 @@ public class PreferredAccountWorkerImpl implements PreferredAccountWorker {
   @Override
   public SelectPhoneAccountDialogOptions getVoicemailDialogOptions() {
     return SelectPhoneAccountDialogOptionsUtil.builderWithAccounts(
-            appContext.getSystemService(TelecomManager.class).getCallCapablePhoneAccounts())
+            TelecomUtil.getCallCapablePhoneAccounts(appContext, PhoneAccount.SCHEME_TEL))
         .setTitle(R.string.pre_call_select_phone_account)
         .setCanSetDefault(false)
         .build();

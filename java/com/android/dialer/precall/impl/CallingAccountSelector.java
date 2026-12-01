@@ -21,7 +21,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
-import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 
 import androidx.annotation.MainThread;
@@ -33,7 +32,6 @@ import com.android.contacts.common.widget.SelectPhoneAccountDialogFragment;
 import com.android.contacts.common.widget.SelectPhoneAccountDialogOptions;
 import com.android.dialer.callintent.CallIntentBuilder;
 import com.android.dialer.common.Assert;
-import com.android.dialer.common.LogUtil;
 import com.android.dialer.precall.PreCallAction;
 import com.android.dialer.precall.PreCallCoordinator;
 import com.android.dialer.precall.PreCallCoordinator.PendingAction;
@@ -41,8 +39,7 @@ import com.android.dialer.preferredsim.PreferredAccountRecorder;
 import com.android.dialer.preferredsim.PreferredAccountWorker;
 import com.android.dialer.preferredsim.suggestion.SuggestionProvider;
 import com.android.dialer.preferredsim.suggestion.SuggestionProvider.Suggestion;
-
-import java.util.List;
+import com.android.dialer.telecom.TelecomUtil;
 
 import javax.inject.Inject;
 
@@ -69,14 +66,17 @@ public class CallingAccountSelector implements PreCallAction {
       return false;
     }
 
+    String scheme = builder.getUri().getScheme();
+    if (!PhoneAccount.SCHEME_TEL.equals(scheme) && !PhoneAccount.SCHEME_VOICEMAIL.equals(scheme)) {
+      return false;
+    }
+
     TelephonyManager telephonyManager = context.getSystemService(TelephonyManager.class);
     if (telephonyManager.isEmergencyNumber(builder.getUri().getSchemeSpecificPart())) {
       return false;
     }
 
-    TelecomManager telecomManager = context.getSystemService(TelecomManager.class);
-    List<PhoneAccountHandle> accounts = telecomManager.getCallCapablePhoneAccounts();
-    return accounts.size() > 1;
+    return TelecomUtil.getCallCapablePhoneAccounts(context, PhoneAccount.SCHEME_TEL).size() > 1;
   }
 
   @Override
@@ -103,12 +103,6 @@ public class CallingAccountSelector implements PreCallAction {
       case PhoneAccount.SCHEME_TEL:
         processPreferredAccount(coordinator);
         break;
-      default:
-        // might be PhoneAccount.SCHEME_SIP
-        LogUtil.e(
-            "CallingAccountSelector.run",
-            "unable to process scheme " + builder.getUri().getScheme());
-        break;
     }
   }
 
@@ -124,7 +118,7 @@ public class CallingAccountSelector implements PreCallAction {
     coordinator.listen(
         preferredAccountWorker.selectAccount(
             phoneNumber,
-            activity.getSystemService(TelecomManager.class).getCallCapablePhoneAccounts()),
+            TelecomUtil.getCallCapablePhoneAccounts(activity, PhoneAccount.SCHEME_TEL)),
         result -> {
           if (isDiscarding) {
             // pendingAction is dropped by the coordinator before onDiscard is triggered.
