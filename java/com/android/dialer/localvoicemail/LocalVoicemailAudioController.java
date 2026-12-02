@@ -19,6 +19,7 @@ package com.android.dialer.localvoicemail;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -142,6 +143,7 @@ public final class LocalVoicemailAudioController {
           || session.record.getState() != AudioRecord.STATE_INITIALIZED) {
         throw new IOException("Unable to initialize call audio interception");
       }
+      preferTelephonyOutput(track);
       postProgress(session, true);
       playGreeting(session, greeting);
       if (session.stopped) return;
@@ -184,6 +186,9 @@ public final class LocalVoicemailAudioController {
           greeting[pcm.length + frame * 2 + 1] = (byte) (sample >> 8);
         }
         return greeting;
+      } catch (IOException exception) {
+        Log.w(TAG, "Using the default voicemail greeting because the custom greeting could not be read",
+            exception);
       }
     }
     try (InputStream input = mContext.getResources()
@@ -192,29 +197,67 @@ public final class LocalVoicemailAudioController {
     }
   }
 
+  private void preferTelephonyOutput(AudioTrack track) {
+    for (AudioDeviceInfo device : mAudioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+      if (device.getType() == AudioDeviceInfo.TYPE_TELEPHONY) {
+        track.setPreferredDevice(device);
+        return;
+      }
+    }
+  }
+
+  private static boolean isRoutedToTelephony(AudioTrack track) {
+    AudioDeviceInfo device = track.getRoutedDevice();
+    return device != null && device.getType() == AudioDeviceInfo.TYPE_TELEPHONY;
+  }
+
   private void playGreeting(Session session, byte[] pcm) throws IOException, InterruptedException {
     AudioTrack track = session.track;
+    int silenceBytes = track.getStartThresholdInFrames() * 2;
     synchronized (session) {
       if (session.stopped) return;
       track.setVolume(1f);
+      if (track.write(new byte[silenceBytes], 0, silenceBytes, AudioTrack.WRITE_NON_BLOCKING)
+          != silenceBytes) {
+        throw new IOException("Unable to prime the voicemail greeting track");
+      }
       track.play();
     }
-    long deadline = SystemClock.elapsedRealtime() + pcm.length * 1000L / BYTES_PER_SECOND + 5000;
+    long routeDeadline = SystemClock.elapsedRealtime() + 1000;
+    while (!session.stopped && !isRoutedToTelephony(track)) {
+      if (SystemClock.elapsedRealtime() >= routeDeadline) {
+        throw new IOException("Voicemail greeting did not route to the telephony uplink");
+      }
+      Thread.sleep(10);
+    }
+    int totalBytes = silenceBytes + pcm.length;
+    long deadline = SystemClock.elapsedRealtime() + totalBytes * 1000L / BYTES_PER_SECOND + 5000;
     int offset = 0;
     while (!session.stopped && offset < pcm.length) {
       if (SystemClock.elapsedRealtime() >= deadline) throw new IOException("Greeting timed out");
+      requireTelephonyRoute(track);
       int written = track.write(pcm, offset, Math.min(4096, pcm.length - offset),
           AudioTrack.WRITE_NON_BLOCKING);
       if (written < 0) throw new IOException("Greeting write failed: " + written);
       offset += written;
       if (written == 0) Thread.sleep(10);
     }
-    while (!session.stopped && track.getPlaybackHeadPosition() < pcm.length / 2) {
+    while (!session.stopped && track.getPlaybackHeadPosition() < totalBytes / 2) {
       if (SystemClock.elapsedRealtime() >= deadline) throw new IOException("Greeting did not finish");
+      requireTelephonyRoute(track);
       Thread.sleep(10);
     }
     synchronized (session) {
-      if (!session.stopped) track.stop();
+      if (!session.stopped) {
+        requireTelephonyRoute(track);
+        track.stop();
+      }
+    }
+  }
+
+  private static void requireTelephonyRoute(AudioTrack track) throws IOException {
+    if (!isRoutedToTelephony(track)) {
+      throw new IOException("Voicemail greeting lost the telephony uplink");
     }
   }
 
