@@ -60,8 +60,14 @@ internal object SipEngine {
             core: Core, account: Account, state: RegistrationState, message: String
         ) {
             val id = account.params.idkey ?: return
-            if (registrations[id]?.account?.nativePointer != account.nativePointer) return
+            val registration = registrations[id] ?: return
+            if (registration.account.nativePointer != account.nativePointer) return
             mutableStatus.value = mutableStatus.value + (id to state)
+            if (state == RegistrationState.Failed) {
+                Log.w(TAG, "SIP registration failed over ${registration.config.transport} " +
+                    "on port ${registration.config.port}: reason=${account.error}, " +
+                    "code=${account.errorInfo?.protocolCode}")
+            }
             if (state == RegistrationState.Ok) handler.post {
                 if (registrations[id]?.account?.nativePointer == account.nativePointer &&
                     account.state == RegistrationState.Ok) {
@@ -79,7 +85,25 @@ internal object SipEngine {
                 }
                 return
             }
-            calls[call.nativePointer]?.update(state, call.reason)
+            calls[call.nativePointer]?.let { connection ->
+                connection.update(state, call.reason)
+                when (state) {
+                    Call.State.StreamsRunning -> {
+                        call.currentParams.usedAudioPayloadType?.let { codec ->
+                            Log.i(TAG, "SIP audio codec: ${codec.mimeType}/${codec.clockRate}, " +
+                                "input=${call.inputAudioDevice?.type}, output=${call.outputAudioDevice?.type}")
+                        }
+                    }
+                    Call.State.End, Call.State.Error -> {
+                        call.audioStats?.let { stats ->
+                            Log.i(TAG, "SIP audio stats: localLoss=${stats.localLossRate}%, " +
+                                "remoteLoss=${stats.receiverLossRate}%, late=${stats.localLateRate}%, " +
+                                "jitterBuffer=${stats.jitterBufferSizeMs} ms")
+                        }
+                    }
+                    else -> Unit
+                }
+            }
             if (state == Call.State.Released) {
                 calls.remove(call.nativePointer)
                 incoming.values.removeAll { it.nativePointer == call.nativePointer }
@@ -229,6 +253,7 @@ internal object SipEngine {
                 it.disableCallRinging(true)
                 it.ringback = null
                 check(it.start() == 0)
+                preferWidebandAudio(it)
                 core = it
             }
         }.onFailure { Log.e(TAG, "Could not start SIP engine", it) }.getOrNull()
@@ -248,6 +273,19 @@ internal object SipEngine {
         needed.filter { config -> registrations[config.id] == null ||
             (calls.isEmpty() && incoming.isEmpty() && registrations[config.id]?.config != config) }
             .forEach { addAccount(active, it) }
+    }
+
+    private fun preferWidebandAudio(core: Core) {
+        val codecs = core.audioPayloadTypes
+        val preferred = listOf("opus", "G722").flatMap { name ->
+            codecs.filter { it.mimeType.equals(name, ignoreCase = true) }
+        }
+        preferred.forEach { codec ->
+            if (!codec.enabled() && codec.enable(true) != 0) {
+                Log.w(TAG, "Could not enable SIP audio codec ${codec.mimeType}")
+            }
+        }
+        core.audioPayloadTypes = (preferred + codecs.filterNot { it in preferred }).toTypedArray()
     }
 
     private fun addAccount(active: Core, config: SipAccount) {
