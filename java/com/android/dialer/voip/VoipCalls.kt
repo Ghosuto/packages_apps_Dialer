@@ -56,6 +56,7 @@ internal object VoipCalls {
         "com.google.android.apps.meetings" to "Google Meet",
         "org.telegram.messenger" to "Telegram",
         "org.telegram.messenger.web" to "Telegram",
+        "com.facebook.orca" to "Messenger",
     )
     private val mutableCalls = MutableStateFlow<List<VoipCall>>(emptyList())
     val calls = mutableCalls.asStateFlow()

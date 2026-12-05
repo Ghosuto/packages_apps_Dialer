@@ -1571,6 +1571,9 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
     final PhoneAccountHandle accountHandle =
             intent.getParcelableExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,
                     PhoneAccountHandle.class);
+    if (isSelfManagedAccount(accountHandle)) {
+      return;
+    }
     final Point touchPoint = extras.getParcelable(TouchPointManager.TOUCH_POINT, Point.class);
 
     setBoundAndWaitingForOutgoingCall(true, accountHandle);
@@ -1579,6 +1582,29 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
         InCallActivity.getIntent(context, false, true, false /* forFullScreen */);
     activityIntent.putExtra(TouchPointManager.TOUCH_POINT, touchPoint);
     context.startActivity(activityIntent);
+  }
+
+  private boolean isSelfManagedAccount(PhoneAccountHandle handle) {
+    if (handle == null) {
+      return false;
+    }
+    TelecomManager telecomManager = context.getSystemService(TelecomManager.class);
+    PhoneAccount account = null;
+    try {
+      account = telecomManager.getPhoneAccount(handle);
+    } catch (SecurityException e) {
+      LogUtil.w("InCallPresenter.isSelfManagedAccount", "getPhoneAccount denied: %s", e);
+    }
+    if (account != null) {
+      return account.hasCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED);
+    }
+    try {
+      return !telecomManager.getCallCapablePhoneAccounts().contains(handle);
+    } catch (SecurityException e) {
+      LogUtil.w(
+          "InCallPresenter.isSelfManagedAccount", "getCallCapablePhoneAccounts denied: %s", e);
+      return false;
+    }
   }
 
   /**

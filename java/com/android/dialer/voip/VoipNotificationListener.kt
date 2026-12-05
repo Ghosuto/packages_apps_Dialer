@@ -165,7 +165,7 @@ class VoipNotificationListener : NotificationListenerService() {
         private const val NOTIFICATION_ID = 4100
         internal const val EXTRA_TOKEN = "voip_call_token"
         internal fun openScreen(context: Context, token: String) {
-            context.startActivity(callScreen(context, token))
+            context.startActivity(callScreen(context, token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         private fun callScreen(context: Context, token: String) =

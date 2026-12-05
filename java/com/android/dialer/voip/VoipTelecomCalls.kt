@@ -27,6 +27,7 @@ internal object VoipTelecomCalls {
     }
 
     private val sessions = mutableMapOf<Call, Session>()
+    private val dialing = setOf(Call.STATE_NEW, Call.STATE_CONNECTING, Call.STATE_DIALING)
     var onChanged: ((Boolean) -> Unit)? = null
 
     @JvmStatic fun add(context: Context, call: Call) {
@@ -57,6 +58,10 @@ internal object VoipTelecomCalls {
         sessions[call] = session
         call.registerCallback(callback)
         onChanged?.invoke(true)
+        if (call.details.state in dialing && VoipCalls.enabled(context) &&
+            VoipCalls.find(session.token) != null) {
+            VoipNotificationListener.openScreen(context, session.token)
+        }
     }
 
     @JvmStatic fun remove(call: Call) {
@@ -87,9 +92,10 @@ internal object VoipTelecomCalls {
             if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) continue
             val caller = details.callerDisplayName?.takeIf {
                 it.isNotBlank() && details.callerDisplayNamePresentation == TelecomManager.PRESENTATION_ALLOWED
-            } ?: details.handle?.schemeSpecificPart?.takeIf {
-                it.isNotBlank() && details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
-            } ?: source?.caller ?: app
+            } ?: source?.caller?.takeIf { it != VoipCalls.apps[session.packageName] }
+                ?: details.handle?.schemeSpecificPart?.takeIf {
+                    it.isNotBlank() && details.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
+                } ?: app
             val actions = if (incoming) listOf(action(context, session, R.string.voip_decline),
                 action(context, session, R.string.voip_answer))
                 else listOf(action(context, session, R.string.voip_hang_up))
