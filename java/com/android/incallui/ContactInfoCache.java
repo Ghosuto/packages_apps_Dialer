@@ -151,7 +151,7 @@ public class ContactInfoCache implements OnImageLoadCompleteListener {
 
     // TODO: get rid of caller info.
     final CallerInfo info = CallerInfoUtils.buildCallerInfo(context, call);
-    ContactInfoCache.populateCacheEntry(context, info, entry, call.getNumberPresentation());
+    ContactInfoCache.populateCacheEntry(context, info, entry, info.numberPresentation);
     return entry;
   }
 

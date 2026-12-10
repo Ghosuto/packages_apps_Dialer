@@ -26,6 +26,7 @@ import android.provider.BlockedNumberContract.BlockedNumbers
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telecom.PhoneAccountHandle
+import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -56,6 +57,7 @@ class DialerRepository(private val context: Context) {
             ?: telephony?.simCountryIso?.takeIf { it.isNotBlank() }
             ?: Locale.getDefault().country).uppercase(Locale.ROOT)
         val numberKeys = mutableMapOf<String, String>()
+        val contactNames = mutableMapOf<String, String>()
         val simNumbers = mutableMapOf<PhoneAccountHandle, Int?>()
         if (contactsAllowed) context.contentResolver.query(Phone.CONTENT_URI,
             arrayOf(Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER,
@@ -67,9 +69,13 @@ class DialerRepository(private val context: Context) {
                 val number = cursor.getString(3).orEmpty()
                 val contactId = cursor.getLong(0)
                 val numberKey = recentNumberKey(number, country).ifBlank { number }
+                val name = cursor.getString(2).orEmpty()
+                if (numberKey.isNotBlank() && name.isNotBlank()) {
+                    contactNames.putIfAbsent(numberKey, name)
+                }
                 if (!numberKeysByContact.getOrPut(contactId) { mutableSetOf() }.add(numberKey)) continue
                 people += Person(contactId, cursor.getString(1).orEmpty(),
-                    cursor.getString(2).orEmpty().ifBlank { number }, number, cursor.getInt(4) != 0)
+                    name.ifBlank { number }, number, cursor.getInt(4) != 0)
             }
         }
         if (callsAllowed) context.contentResolver.query(Calls.CONTENT_URI,
@@ -84,9 +90,16 @@ class DialerRepository(private val context: Context) {
                     simNumbers[it]
                 }
                 val identity = CarrierCallIdentityStore.get(context, number, account)
-                calls += RecentCall(cursor.getLong(0), cursor.getString(1).orEmpty(), number,
-                    cursor.getLong(3), cursor.getLong(4), cursor.getInt(5), cursor.getInt(6),
-                    numberKeys.getOrPut(number) { recentNumberKey(number, country) }, simNumber,
+                val numberKey = numberKeys.getOrPut(number) { recentNumberKey(number, country) }
+                val presentation = cursor.getInt(6)
+                val contactName = if (presentation == Calls.PRESENTATION_ALLOWED) {
+                    contactNames[numberKey.ifBlank { number }] ?: if (!PhoneNumberUtils.isUriNumber(number)) {
+                        contactNames[PhoneNumberUtils.extractNetworkPortion(numberKey)]
+                    } else null
+                } else null
+                calls += RecentCall(cursor.getLong(0), contactName ?: cursor.getString(1).orEmpty(), number,
+                    cursor.getLong(3), cursor.getLong(4), cursor.getInt(5), presentation,
+                    numberKey, simNumber,
                     identity.getSpamStatus(), identity.getVerificationStatus())
             }
         }

@@ -633,7 +633,8 @@ public class CallCardPresenter
           "CallCardPresenter.updatePrimaryDisplayInfo",
           "update primary display info for " + primaryContactInfo);
 
-      String name = getNameForCall(primaryContactInfo);
+      String telecomContactName = getTelecomContactName(primary, primaryContactInfo);
+      String name = getNameForCall(primaryContactInfo, telecomContactName);
       String number;
 
       boolean isChildNumberShown = !TextUtils.isEmpty(primary.getChildNumber());
@@ -675,7 +676,7 @@ public class CallCardPresenter
               .setIsSpam(primary.isSpam())
               .setCarrierSpamStatus(carrierIdentity.getSpamStatus())
               .setCallerVerificationStatus(carrierIdentity.getVerificationStatus())
-              .setIsLocalContact(primaryContactInfo.isLocalContact())
+              .setIsLocalContact(primaryContactInfo.isLocalContact() || telecomContactName != null)
               .setAnsweringDisconnectsOngoingCall(primary.answeringDisconnectsForegroundVideoCall())
               .setContactInfoLookupKey(primaryContactInfo.lookupKey)
               .setMultimediaData(multimediaData)
@@ -749,7 +750,8 @@ public class CallCardPresenter
               .build());
     } else if (secondaryContactInfo != null) {
       LogUtil.v("CallCardPresenter.updateSecondaryDisplayInfo", "" + secondaryContactInfo);
-      String name = getNameForCall(secondaryContactInfo);
+      String name =
+          getNameForCall(secondaryContactInfo, getTelecomContactName(secondary, secondaryContactInfo));
       boolean nameIsNumber = name != null && name.equals(secondaryContactInfo.number);
       inCallScreen.setSecondary(
           SecondaryInfo.builder()
@@ -847,8 +849,24 @@ public class CallCardPresenter
         && !primary.getGatewayInfo().isEmpty();
   }
 
+  @Nullable
+  private static String getTelecomContactName(DialerCall call, ContactCacheEntry contactInfo) {
+    if (contactInfo.isLocalContact()
+        || contactInfo.isEmergencyNumber
+        || contactInfo.isVoicemailNumber
+        || TextUtils.isEmpty(contactInfo.number)
+        || call.getNumberPresentation() != TelecomManager.PRESENTATION_ALLOWED) {
+      return null;
+    }
+    String name = call.getTelecomCallDetails().getContactDisplayName();
+    return TextUtils.isEmpty(name) || name.trim().isEmpty() ? null : name;
+  }
+
   /** Gets the name to display for the call. */
-  private String getNameForCall(ContactCacheEntry contactInfo) {
+  private String getNameForCall(ContactCacheEntry contactInfo, @Nullable String telecomContactName) {
+    if (telecomContactName != null) {
+      return telecomContactName;
+    }
     String preferredName =
         ContactsComponent.get(context)
             .contactDisplayPreferences()
