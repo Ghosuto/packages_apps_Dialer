@@ -39,8 +39,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -135,6 +140,18 @@ fun DialerHome(
             top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction))
         val bottomClearance = padding.calculateBottomPadding()
         val keyboard = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+        val lifecycleOwner = LocalView.current.findViewTreeLifecycleOwner()
+        DisposableEffect(lifecycleOwner, focusManager, keyboard) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    focusManager.clearFocus(force = true)
+                    keyboard?.hide()
+                }
+            }
+            lifecycleOwner?.lifecycle?.addObserver(observer)
+            onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+        }
         val keyboardScrollConnection = remember(hideKeyboardOnScroll, keyboard) {
             if (!hideKeyboardOnScroll) null else object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
