@@ -19,6 +19,7 @@ package com.android.dialer.localvoicemail;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -51,9 +52,15 @@ public final class LocalVoicemailAudioController {
   static final int SAMPLE_RATE = 16000;
   static final int BYTES_PER_SECOND = SAMPLE_RATE * 2;
   static final int MAX_GREETING_SECONDS = 30;
+  private static final long UPLINK_SETTLE_DELAY_MS = 500;
+  private static final long UPLINK_UNMUTE_WAIT_MS = 500;
+  private static final long POST_GREETING_MUTE_DELAY_MS = 100;
+  private static final long ROUTE_CHECK_INTERVAL_MS = 250;
+  private static final int TRAILING_SILENCE_BYTES = SAMPLE_RATE / 2;
 
   public interface AudioControllerCallback {
     void onGreetingStarted();
+    void onGreetingFinished();
     void onRecordingStarted();
     void onRecordingCompleted(@Nullable File recordedFile, long durationSeconds);
     void onError(String message, Exception exception);
@@ -125,28 +132,32 @@ public final class LocalVoicemailAudioController {
     Exception failure = null;
     long duration = 0;
     try {
+      if (mAudioManager == null) {
+        throw new IOException("AudioManager is unavailable");
+      }
       byte[] greeting = readGreeting();
       if (session.stopped) return;
-      AudioFormat output = new AudioFormat.Builder()
-          .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SAMPLE_RATE)
-          .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
+      postGreetingStarted(session);
+      waitForUplinkReady(session);
+      if (session.stopped) return;
+      Log.i(TAG, "Starting voicemail greeting: mode=" + mAudioManager.getMode()
+          + " micMuted=" + mAudioManager.isMicrophoneMute()
+          + " greetingBytes=" + greeting.length);
+      playGreetingWithFallback(session, greeting);
+      releaseTrack(session);
+      if (session.stopped) return;
+      postGreetingFinished(session);
+      sleepInterruptibly(session, POST_GREETING_MUTE_DELAY_MS);
+      if (session.stopped) return;
       AudioFormat input = new AudioFormat.Builder()
           .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SAMPLE_RATE)
           .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build();
-      AudioTrack track = mAudioManager.getCallUplinkInjectionAudioTrack(output);
-      synchronized (session) { session.track = track; }
-      if (session.stopped) return;
       AudioRecord record = mAudioManager.getCallDownlinkExtractionAudioRecord(input);
       synchronized (session) { session.record = record; }
       if (session.stopped) return;
-      if (session.track.getState() != AudioTrack.STATE_INITIALIZED
-          || session.record.getState() != AudioRecord.STATE_INITIALIZED) {
+      if (record.getState() != AudioRecord.STATE_INITIALIZED) {
         throw new IOException("Unable to initialize call audio interception");
       }
-      preferTelephonyOutput(track);
-      postProgress(session, true);
-      playGreeting(session, greeting);
-      if (session.stopped) return;
       message = recordMessage(session);
       if (message != null) {
         duration = Math.max(1, (message.length() - 44) / BYTES_PER_SECOND);
@@ -173,17 +184,45 @@ public final class LocalVoicemailAudioController {
     }
   }
 
+  private void waitForUplinkReady(Session session) throws InterruptedException {
+    sleepInterruptibly(session, UPLINK_SETTLE_DELAY_MS);
+    long unmuteDeadline = SystemClock.elapsedRealtime() + UPLINK_UNMUTE_WAIT_MS;
+    while (!session.stopped && mAudioManager != null && mAudioManager.isMicrophoneMute()
+        && SystemClock.elapsedRealtime() < unmuteDeadline) {
+      Thread.sleep(25);
+    }
+  }
+
+  private static void sleepInterruptibly(Session session, long durationMs)
+      throws InterruptedException {
+    long deadline = SystemClock.elapsedRealtime() + durationMs;
+    while (!session.stopped) {
+      long remaining = deadline - SystemClock.elapsedRealtime();
+      if (remaining <= 0) return;
+      Thread.sleep(Math.min(25, remaining));
+    }
+  }
+
   private byte[] readGreeting() throws IOException {
     String path = LocalVoicemailPreferences.getCustomGreetingPath(mContext);
     if (path != null && new File(path).isFile()) {
       try (InputStream input = new FileInputStream(path)) {
-        byte[] pcm = readPcmDataFromWav(input);
-        byte[] greeting = new byte[pcm.length + SAMPLE_RATE * 2 / 5];
-        System.arraycopy(pcm, 0, greeting, 0, pcm.length);
-        for (int frame = 0; frame < SAMPLE_RATE / 5; frame++) {
-          short sample = (short) (Math.sin(frame * 2 * Math.PI * 880 / SAMPLE_RATE) * 10000);
-          greeting[pcm.length + frame * 2] = (byte) sample;
-          greeting[pcm.length + frame * 2 + 1] = (byte) (sample >> 8);
+        int pauseFrames = SAMPLE_RATE / 6;
+        int toneFrames = SAMPLE_RATE / 4;
+        int fadeFrames = SAMPLE_RATE / 100;
+        int extraBytes = (pauseFrames + toneFrames) * 2 + TRAILING_SILENCE_BYTES;
+        byte[] greeting = readPcmDataFromWav(input, extraBytes);
+        int pcmLength = greeting.length - extraBytes;
+        int toneOffset = pcmLength + pauseFrames * 2;
+        for (int frame = 0; frame < toneFrames; frame++) {
+          double envelope = 1.0;
+          if (frame < fadeFrames) envelope = (double) frame / fadeFrames;
+          else if (frame >= toneFrames - fadeFrames) {
+            envelope = (double) (toneFrames - frame) / fadeFrames;
+          }
+          short sample = (short) (Math.sin(frame * 2 * Math.PI * 880 / SAMPLE_RATE) * 10000 * envelope);
+          greeting[toneOffset + frame * 2] = (byte) sample;
+          greeting[toneOffset + frame * 2 + 1] = (byte) (sample >> 8);
         }
         return greeting;
       } catch (IOException exception) {
@@ -193,16 +232,162 @@ public final class LocalVoicemailAudioController {
     }
     try (InputStream input = mContext.getResources()
         .openRawResource(R.raw.local_voicemail_default_greeting_wav)) {
-      return readPcmDataFromWav(input);
+      return readPcmDataFromWav(input, TRAILING_SILENCE_BYTES);
     }
   }
 
-  private void preferTelephonyOutput(AudioTrack track) {
+  @Nullable
+  private AudioDeviceInfo findTelephonyOutputDevice() {
+    if (mAudioManager == null) return null;
     for (AudioDeviceInfo device : mAudioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
       if (device.getType() == AudioDeviceInfo.TYPE_TELEPHONY) {
-        track.setPreferredDevice(device);
-        return;
+        return device;
       }
+    }
+    return null;
+  }
+
+  private static boolean prefersStereo(@Nullable AudioDeviceInfo device) {
+    if (device == null) return false;
+    int[] counts = device.getChannelCounts();
+    if (counts == null || counts.length == 0) return false;
+    boolean hasMono = false;
+    boolean hasStereo = false;
+    for (int count : counts) {
+      if (count == 1) hasMono = true;
+      else if (count == 2) hasStereo = true;
+    }
+    return hasStereo && !hasMono;
+  }
+
+  private static byte[] convertMonoToStereo(byte[] monoPcm) {
+    byte[] stereo = new byte[monoPcm.length * 2];
+    for (int i = 0; i + 1 < monoPcm.length; i += 2) {
+      byte lo = monoPcm[i];
+      byte hi = monoPcm[i + 1];
+      int out = i * 2;
+      stereo[out] = lo;
+      stereo[out + 1] = hi;
+      stereo[out + 2] = lo;
+      stereo[out + 3] = hi;
+    }
+    return stereo;
+  }
+
+  private void setIncallMusicEnabled(boolean enabled) {
+    if (mAudioManager == null) return;
+    try {
+      mAudioManager.setParameters(
+          enabled ? "incall_music_enabled=true" : "incall_music_enabled=false");
+    } catch (RuntimeException exception) {
+      Log.w(TAG, "Unable to set incall_music_enabled=" + enabled, exception);
+    }
+  }
+
+  private AudioTrack createIncallMusicTrack(AudioDeviceInfo telephonyDevice, boolean stereo)
+      throws IOException {
+    int channelMask = stereo ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO;
+    int minBuffer = AudioTrack.getMinBufferSize(SAMPLE_RATE, channelMask,
+        AudioFormat.ENCODING_PCM_16BIT);
+    int bufferSize = Math.max(minBuffer * 2, 16384);
+    AudioTrack track = new AudioTrack.Builder()
+        .setAudioAttributes(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build())
+        .setAudioFormat(new AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(SAMPLE_RATE)
+            .setChannelMask(channelMask)
+            .build())
+        .setBufferSizeInBytes(bufferSize)
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .build();
+    if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+      track.release();
+      throw new IOException("Unable to initialize incall music track (stereo=" + stereo + ")");
+    }
+    if (!track.setPreferredDevice(telephonyDevice)) {
+      track.release();
+      throw new IOException("Unable to select telephony uplink for incall music track");
+    }
+    return track;
+  }
+
+  private void playGreetingWithFallback(Session session, byte[] monoPcm)
+      throws IOException, InterruptedException {
+    AudioDeviceInfo telephonyDevice = findTelephonyOutputDevice();
+    boolean preferStereo = prefersStereo(telephonyDevice);
+    boolean[][] attempts = telephonyDevice != null
+        ? new boolean[][] {
+            {true, true},
+            {false, preferStereo},
+            {false, !preferStereo}
+          }
+        : new boolean[][] {
+            {false, preferStereo},
+            {false, !preferStereo}
+          };
+    setIncallMusicEnabled(true);
+    try {
+      AudioTrack routedTrack = null;
+      boolean routedIncallMusic = false;
+      boolean routedStereo = false;
+      int silenceBytes = 0;
+      Exception lastError = null;
+      for (int i = 0; i < attempts.length; i++) {
+        if (session.stopped) return;
+        boolean incallMusic = attempts[i][0];
+        boolean stereo = attempts[i][1];
+        try {
+          AudioTrack track;
+          if (incallMusic) {
+            track = createIncallMusicTrack(telephonyDevice, stereo);
+          } else {
+            AudioFormat output = new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(SAMPLE_RATE)
+                .setChannelMask(stereo ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_OUT_MONO)
+                .build();
+            track = mAudioManager.getCallUplinkInjectionAudioTrack(output);
+          }
+          synchronized (session) { session.track = track; }
+          if (session.stopped) return;
+          if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+            throw new IOException("Unable to initialize voicemail uplink track (incallMusic="
+                + incallMusic + ", stereo=" + stereo + ")");
+          }
+          if (!incallMusic && telephonyDevice != null) {
+            track.setPreferredDevice(telephonyDevice);
+          }
+          silenceBytes = primeAndRouteToTelephony(session, track, incallMusic ? 400 : 1000, incallMusic);
+          if (session.stopped) return;
+          routedTrack = track;
+          routedIncallMusic = incallMusic;
+          routedStereo = stereo;
+          break;
+        } catch (IOException | RuntimeException exception) {
+          lastError = exception;
+          releaseTrack(session);
+          if (session.stopped) return;
+          if (i == attempts.length - 1) {
+            if (exception instanceof IOException) throw (IOException) exception;
+            throw new IOException("Voicemail greeting routing failed", exception);
+          }
+          Log.w(TAG, "Retrying voicemail greeting with fallback track (incallMusic="
+              + incallMusic + ", stereo=" + stereo + ")", exception);
+        }
+      }
+      if (routedTrack == null) {
+        if (lastError instanceof IOException) throw (IOException) lastError;
+        throw new IOException("Voicemail greeting routing failed", lastError);
+      }
+      byte[] pcm = routedStereo ? convertMonoToStereo(monoPcm) : monoPcm;
+      streamGreeting(session, routedTrack, pcm, silenceBytes);
+      Log.i(TAG, "Voicemail greeting playback completed (incallMusic=" + routedIncallMusic
+          + ", stereo=" + routedStereo + ")");
+    } finally {
+      setIncallMusicEnabled(false);
     }
   }
 
@@ -211,40 +396,71 @@ public final class LocalVoicemailAudioController {
     return device != null && device.getType() == AudioDeviceInfo.TYPE_TELEPHONY;
   }
 
-  private void playGreeting(Session session, byte[] pcm) throws IOException, InterruptedException {
-    AudioTrack track = session.track;
-    int silenceBytes = track.getStartThresholdInFrames() * 2;
+  private int primeAndRouteToTelephony(
+      Session session, AudioTrack track, long timeoutMs, boolean incallMusic)
+      throws IOException, InterruptedException {
+    int frameSize = Math.max(2, track.getChannelCount() * 2);
+    int primeFrames = Math.min(track.getStartThresholdInFrames(), track.getBufferSizeInFrames());
+    int silenceBytes = Math.max(frameSize, primeFrames * frameSize);
+    int primedBytes;
     synchronized (session) {
-      if (session.stopped) return;
+      if (session.stopped) return 0;
       track.setVolume(1f);
-      if (track.write(new byte[silenceBytes], 0, silenceBytes, AudioTrack.WRITE_NON_BLOCKING)
-          != silenceBytes) {
-        throw new IOException("Unable to prime the voicemail greeting track");
+      primedBytes = track.write(new byte[silenceBytes], 0, silenceBytes, AudioTrack.WRITE_NON_BLOCKING);
+      if (primedBytes < 0) {
+        throw new IOException("Unable to prime the voicemail greeting track: " + primedBytes);
       }
       track.play();
     }
-    long routeDeadline = SystemClock.elapsedRealtime() + 1000;
+    long routeDeadline = SystemClock.elapsedRealtime() + timeoutMs;
     while (!session.stopped && !isRoutedToTelephony(track)) {
       if (SystemClock.elapsedRealtime() >= routeDeadline) {
-        throw new IOException("Voicemail greeting did not route to the telephony uplink");
+        AudioDeviceInfo routed = track.getRoutedDevice();
+        throw new IOException("Voicemail greeting did not route to the telephony uplink (incallMusic="
+            + incallMusic + ", routed=" + (routed != null ? routed.getType() : "null")
+            + ", ch=" + track.getChannelCount() + ")");
       }
       Thread.sleep(10);
     }
+    if (!session.stopped) {
+      Log.i(TAG, "Voicemail greeting routed to telephony uplink (incallMusic=" + incallMusic
+          + ", ch=" + track.getChannelCount()
+          + ", sr=" + track.getSampleRate()
+          + ", micMuted=" + mAudioManager.isMicrophoneMute() + ")");
+    }
+    return primedBytes;
+  }
+
+  private void streamGreeting(Session session, AudioTrack track, byte[] pcm, int silenceBytes)
+      throws IOException, InterruptedException {
+    int frameSize = Math.max(2, track.getChannelCount() * 2);
     int totalBytes = silenceBytes + pcm.length;
-    long deadline = SystemClock.elapsedRealtime() + totalBytes * 1000L / BYTES_PER_SECOND + 5000;
+    int totalFrames = totalBytes / frameSize;
+    int bytesPerSecond = SAMPLE_RATE * frameSize;
+    long now = SystemClock.elapsedRealtime();
+    long deadline = now + totalBytes * 1000L / bytesPerSecond + 5000;
+    long nextRouteCheck = now + ROUTE_CHECK_INTERVAL_MS;
     int offset = 0;
     while (!session.stopped && offset < pcm.length) {
-      if (SystemClock.elapsedRealtime() >= deadline) throw new IOException("Greeting timed out");
-      requireTelephonyRoute(track);
+      now = SystemClock.elapsedRealtime();
+      if (now >= deadline) throw new IOException("Greeting timed out");
+      if (now >= nextRouteCheck) {
+        requireTelephonyRoute(track);
+        nextRouteCheck = now + ROUTE_CHECK_INTERVAL_MS;
+      }
       int written = track.write(pcm, offset, Math.min(4096, pcm.length - offset),
           AudioTrack.WRITE_NON_BLOCKING);
       if (written < 0) throw new IOException("Greeting write failed: " + written);
       offset += written;
       if (written == 0) Thread.sleep(10);
     }
-    while (!session.stopped && track.getPlaybackHeadPosition() < totalBytes / 2) {
-      if (SystemClock.elapsedRealtime() >= deadline) throw new IOException("Greeting did not finish");
-      requireTelephonyRoute(track);
+    while (!session.stopped && track.getPlaybackHeadPosition() < totalFrames) {
+      now = SystemClock.elapsedRealtime();
+      if (now >= deadline) throw new IOException("Greeting did not finish");
+      if (now >= nextRouteCheck) {
+        requireTelephonyRoute(track);
+        nextRouteCheck = now + ROUTE_CHECK_INTERVAL_MS;
+      }
       Thread.sleep(10);
     }
     synchronized (session) {
@@ -276,7 +492,7 @@ public final class LocalVoicemailAudioController {
       if (session.record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
         throw new IOException("Call capture did not start");
       }
-      postProgress(session, false);
+      postRecordingStarted(session);
       long maxBytes = (long) session.maxDuration * BYTES_PER_SECOND;
       long deadline = SystemClock.elapsedRealtime() + session.maxDuration * 1000L;
       byte[] buffer = new byte[2048];
@@ -311,14 +527,35 @@ public final class LocalVoicemailAudioController {
     }
   }
 
-  private void postProgress(Session session, boolean greeting) {
+  private void postGreetingStarted(Session session) {
+    postIfActive(session, () -> session.callback.onGreetingStarted());
+  }
+
+  private void postGreetingFinished(Session session) {
+    postIfActive(session, () -> session.callback.onGreetingFinished());
+  }
+
+  private void postRecordingStarted(Session session) {
+    postIfActive(session, () -> session.callback.onRecordingStarted());
+  }
+
+  private void postIfActive(Session session, Runnable action) {
     mMainHandler.post(() -> {
       synchronized (LocalVoicemailAudioController.this) {
         if (mSession != session || session.stopped) return;
       }
-      if (greeting) session.callback.onGreetingStarted();
-      else session.callback.onRecordingStarted();
+      action.run();
     });
+  }
+
+  private static void releaseTrack(Session session) {
+    synchronized (session) {
+      if (session.track != null) {
+        try { session.track.stop(); } catch (IllegalStateException ignored) { }
+        try { session.track.release(); } catch (RuntimeException ignored) { }
+        session.track = null;
+      }
+    }
   }
 
   private static void releaseAudio(Session session) {
@@ -328,16 +565,17 @@ public final class LocalVoicemailAudioController {
         try { session.record.release(); } catch (RuntimeException ignored) { }
         session.record = null;
       }
-      if (session.track != null) {
-        try { session.track.stop(); } catch (IllegalStateException ignored) { }
-        try { session.track.release(); } catch (RuntimeException ignored) { }
-        session.track = null;
-      }
     }
+    releaseTrack(session);
   }
 
   /** Reads RIFF chunks instead of searching for a "data" byte sequence inside arbitrary audio. */
   static byte[] readPcmDataFromWav(InputStream input) throws IOException {
+    return readPcmDataFromWav(input, 0);
+  }
+
+  private static byte[] readPcmDataFromWav(InputStream input, int trailingZeroBytes)
+      throws IOException {
     ByteArrayOutputStream output = new ByteArrayOutputStream();
     byte[] buffer = new byte[8192];
     int read;
@@ -365,8 +603,8 @@ public final class LocalVoicemailAudioController {
             || length > MAX_GREETING_SECONDS * BYTES_PER_SECOND) {
           throw new IOException("Greeting must be 16 kHz mono PCM16 and at most 30 seconds");
         }
-        byte[] pcm = new byte[(int) length];
-        System.arraycopy(wav, start, pcm, 0, pcm.length);
+        byte[] pcm = new byte[(int) length + trailingZeroBytes];
+        System.arraycopy(wav, start, pcm, 0, (int) length);
         return pcm;
       }
       offset = start + (int) length + ((int) length & 1);
