@@ -31,6 +31,8 @@ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_MUTE_ONG
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_UNMUTE_ONGOING_CALL;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TURN_OFF_SPEAKER;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TURN_ON_SPEAKER;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TOGGLE_SPEAKER;
+import static com.android.incallui.NotificationBroadcastReceiver.ACTION_TOGGLE_CALL_RECORDING;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_SEND_TO_LOCAL_VOICEMAIL;
 import static com.android.incallui.NotificationBroadcastReceiver.ACTION_PICK_UP_LOCAL_VOICEMAIL;
 
@@ -51,6 +53,7 @@ import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Trace;
+import android.os.UserManager;
 import android.telecom.Call.Details;
 import android.telecom.CallAudioState;
 import android.telecom.PhoneAccount;
@@ -88,6 +91,7 @@ import com.android.incallui.InCallPresenter.InCallState;
 import com.android.incallui.async.PausableExecutor;
 import com.android.incallui.audiomode.AudioModeProvider;
 import com.android.incallui.call.CallList;
+import com.android.incallui.call.CallRecorder;
 import com.android.incallui.call.DialerCall;
 import com.android.incallui.call.DialerCallListener;
 import com.android.incallui.call.TelecomAdapter;
@@ -118,6 +122,23 @@ public class StatusBarNotifier
   private static final int NOTIFICATION_INCOMING_CALL_QUIET = 3;
 
   private static final long[] VIBRATE_PATTERN = new long[] {0, 1000, 1000};
+  private static final String EXTRA_CALL_NUMBER = "com.android.incallui.extra.CALL_NUMBER";
+  private static final String EXTRA_CALL_CONTACT_URI =
+      "com.android.incallui.extra.CALL_CONTACT_URI";
+  private static final String EXTRA_CALL_HAS_REAL_PHOTO =
+      "com.android.incallui.extra.CALL_HAS_REAL_PHOTO";
+  private static final String EXTRA_CALL_SPEAKER_INTENT =
+      "com.android.incallui.extra.CALL_SPEAKER_INTENT";
+  private static final String EXTRA_CALL_AUDIO_ROUTE =
+      "com.android.incallui.extra.CALL_AUDIO_ROUTE";
+  private static final String EXTRA_CALL_AUDIO_MUTED =
+      "com.android.incallui.extra.CALL_AUDIO_MUTED";
+  private static final String EXTRA_CALL_RECORD_INTENT =
+      "com.android.incallui.extra.CALL_RECORD_INTENT";
+  private static final String EXTRA_CALL_RECORDING_ACTIVE =
+      "com.android.incallui.extra.CALL_RECORDING_ACTIVE";
+  private static final String EXTRA_CALL_RECORDING_AVAILABLE =
+      "com.android.incallui.extra.CALL_RECORDING_AVAILABLE";
 
   private final Context context;
   private final ContactInfoCache contactInfoCache;
@@ -130,8 +151,27 @@ public class StatusBarNotifier
   private Bitmap savedLargeIcon;
   private String savedContentTitle;
   private CallAudioState savedCallAudioState;
+  private boolean savedCallRecording;
   private Uri ringtone;
   private StatusBarCallListener statusBarCallListener;
+  private boolean recordingListenerRegistered;
+  private final CallRecorder.RecordingProgressListener recordingProgressListener =
+      new CallRecorder.RecordingProgressListener() {
+        @SuppressLint("MissingPermission")
+        @Override
+        public void onStartRecording() {
+          updateNotification();
+        }
+
+        @SuppressLint("MissingPermission")
+        @Override
+        public void onStopRecording() {
+          updateNotification();
+        }
+
+        @Override
+        public void onRecordingTimeProgress(long elapsedTimeMs) {}
+      };
 
   public StatusBarNotifier(@NonNull Context context, @NonNull ContactInfoCache contactInfoCache) {
     Trace.beginSection("StatusBarNotifier.Constructor");
@@ -212,6 +252,10 @@ public class StatusBarNotifier
    * @see #updateInCallNotification()
    */
   private void cancelNotification() {
+    if (recordingListenerRegistered) {
+      CallRecorder.getInstance().removeRecordingProgressListener(recordingProgressListener);
+      recordingListenerRegistered = false;
+    }
     if (statusBarCallListener != null) {
       setStatusBarCallListener(null);
     }
@@ -246,6 +290,10 @@ public class StatusBarNotifier
         (call.getState() == DialerCallState.INCOMING
             || call.getState() == DialerCallState.CALL_WAITING);
     setStatusBarCallListener(new StatusBarCallListener(call));
+    if (!recordingListenerRegistered) {
+      CallRecorder.getInstance().addRecordingProgressListener(recordingProgressListener);
+      recordingListenerRegistered = true;
+    }
 
     // we make a call to the contact info cache to query for supplemental data to what the
     // call provides.  This includes the contact name and photo.
@@ -273,6 +321,7 @@ public class StatusBarNotifier
     Trace.beginSection("prepare work");
     final int callState = call.getState();
     final CallAudioState callAudioState = AudioModeProvider.getInstance().getAudioState();
+    final boolean callRecordingActive = CallRecorder.getInstance().isRecording();
 
     Trace.beginSection("read icon and strings");
     // Check if data has changed; if nothing is different, don't issue another notification.
@@ -308,7 +357,8 @@ public class StatusBarNotifier
         call.getVideoState(),
         notificationType,
         contactInfo.contactRingtoneUri,
-        callAudioState)) {
+        callAudioState,
+        callRecordingActive)) {
       Trace.endSection();
       return;
     }
@@ -383,6 +433,8 @@ public class StatusBarNotifier
     }
 
     addPersonReference(builder, contactInfo, call);
+    builder.addExtras(
+        createCallMetadataExtras(call, contactInfo, callState, callAudioState, callRecordingActive));
 
     Trace.beginSection("fire notification");
     // Fire off the notification
@@ -474,6 +526,49 @@ public class StatusBarNotifier
     return extras;
   }
 
+  private Bundle createCallMetadataExtras(
+      DialerCall call,
+      ContactCacheEntry contactInfo,
+      int state,
+      CallAudioState callAudioState,
+      boolean callRecordingActive) {
+    Bundle extras = new Bundle();
+    if (call.getNumberPresentation() == TelecomManager.PRESENTATION_ALLOWED
+        && !TextUtils.isEmpty(call.getNumber())) {
+      extras.putString(EXTRA_CALL_NUMBER, call.getNumber());
+    }
+    if (contactInfo.lookupUri != null && contactInfo.userType != ContactsUtils.USER_TYPE_WORK) {
+      extras.putString(EXTRA_CALL_CONTACT_URI, contactInfo.lookupUri.toString());
+    }
+    extras.putBoolean(EXTRA_CALL_HAS_REAL_PHOTO, contactInfo.photo != null);
+    if (state == DialerCallState.ACTIVE
+        || state == DialerCallState.ONHOLD
+        || DialerCallState.isDialing(state)) {
+      extras.putParcelable(
+          EXTRA_CALL_SPEAKER_INTENT,
+          createNotificationPendingIntent(context, ACTION_TOGGLE_SPEAKER));
+      if (callAudioState != null) {
+        extras.putInt(EXTRA_CALL_AUDIO_ROUTE, callAudioState.getRoute());
+        extras.putBoolean(EXTRA_CALL_AUDIO_MUTED, callAudioState.isMuted());
+      }
+      UserManager userManager = context.getSystemService(UserManager.class);
+      boolean canRecord =
+          state == DialerCallState.ACTIVE
+              && !call.isVideoCall()
+              && CallRecorder.getInstance().isEnabled()
+              && (userManager == null || userManager.isUserUnlocked());
+      boolean recordAvailable = canRecord || callRecordingActive;
+      extras.putBoolean(EXTRA_CALL_RECORDING_AVAILABLE, recordAvailable);
+      extras.putBoolean(EXTRA_CALL_RECORDING_ACTIVE, callRecordingActive);
+      if (recordAvailable) {
+        extras.putParcelable(
+            EXTRA_CALL_RECORD_INTENT,
+            createNotificationPendingIntent(context, ACTION_TOGGLE_CALL_RECORDING));
+      }
+    }
+    return extras;
+  }
+
   /**
    * Sets the notification's when section as needed. For active calls, this is explicitly set as the
    * duration of the call. For all other states, the notification will automatically show the time
@@ -502,7 +597,8 @@ public class StatusBarNotifier
       int videoState,
       int notificationType,
       Uri ringtone,
-      CallAudioState callAudioState) {
+      CallAudioState callAudioState,
+      boolean callRecordingActive) {
 
     // The two are different:
     // if new title is not null, it should be different from saved version OR
@@ -527,7 +623,8 @@ public class StatusBarNotifier
             || largeIconChanged
             || contentTitleChanged
             || !Objects.equals(this.ringtone, ringtone)
-            || !Objects.equals(savedCallAudioState, callAudioState);
+            || !Objects.equals(savedCallAudioState, callAudioState)
+            || (savedCallRecording != callRecordingActive);
 
     LogUtil.d(
         "StatusBarNotifier.checkForChangeAndSaveData",
@@ -560,6 +657,7 @@ public class StatusBarNotifier
     savedContentTitle = contentTitle;
     this.ringtone = ringtone;
     savedCallAudioState = callAudioState;
+    savedCallRecording = callRecordingActive;
 
     if (retval) {
       LogUtil.d(

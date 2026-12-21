@@ -21,6 +21,7 @@ import android.app.BroadcastOptions;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.telecom.CallAudioState;
 import android.telecom.VideoProfile;
@@ -29,7 +30,9 @@ import androidx.annotation.NonNull;
 
 import com.android.dialer.common.LogUtil;
 import com.android.dialer.common.concurrent.DialerExecutorComponent;
+import com.android.incallui.audiomode.AudioModeProvider;
 import com.android.incallui.call.CallList;
+import com.android.incallui.call.CallRecorder;
 import com.android.incallui.call.DialerCall;
 import com.android.incallui.call.TelecomAdapter;
 
@@ -67,6 +70,9 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
   public static final String ACTION_TURN_ON_SPEAKER = "com.android.incallui.ACTION_TURN_ON_SPEAKER";
   public static final String ACTION_TURN_OFF_SPEAKER =
       "com.android.incallui.ACTION_TURN_OFF_SPEAKER";
+  public static final String ACTION_TOGGLE_SPEAKER = "com.android.incallui.ACTION_TOGGLE_SPEAKER";
+  public static final String ACTION_TOGGLE_CALL_RECORDING =
+      "com.android.incallui.ACTION_TOGGLE_CALL_RECORDING";
 
   public static final String ACTION_PULL_EXTERNAL_CALL =
       "com.android.incallui.ACTION_PULL_EXTERNAL_CALL";
@@ -114,6 +120,10 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
       TelecomAdapter.getInstance().setAudioRoute(CallAudioState.ROUTE_SPEAKER);
     } else if (action.equals(ACTION_TURN_OFF_SPEAKER)) {
       TelecomAdapter.getInstance().setAudioRoute(CallAudioState.ROUTE_WIRED_OR_EARPIECE);
+    } else if (action.equals(ACTION_TOGGLE_SPEAKER)) {
+      toggleSpeaker();
+    } else if (action.equals(ACTION_TOGGLE_CALL_RECORDING)) {
+      toggleCallRecording(context);
     } else if (action.equals(ACTION_SEND_TO_LOCAL_VOICEMAIL)) {
       sendToLocalVoicemail(intent.getStringExtra(EXTRA_CALL_ID));
     } else if (action.equals(ACTION_PICK_UP_LOCAL_VOICEMAIL)) {
@@ -122,6 +132,39 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
           com.android.dialer.localvoicemail.LocalVoicemailManager.getInstance();
       if (call != null && manager != null) manager.cancelVoicemailAndPickup(call);
     }
+  }
+
+  private void toggleSpeaker() {
+    CallAudioState audioState = AudioModeProvider.getInstance().getAudioState();
+    if (audioState != null && audioState.getRoute() == CallAudioState.ROUTE_SPEAKER) {
+      int targetRoute =
+          (audioState.getSupportedRouteMask() & CallAudioState.ROUTE_BLUETOOTH) != 0
+              ? CallAudioState.ROUTE_BLUETOOTH
+              : CallAudioState.ROUTE_WIRED_OR_EARPIECE;
+      TelecomAdapter.getInstance().setAudioRoute(targetRoute);
+    } else {
+      TelecomAdapter.getInstance().setAudioRoute(CallAudioState.ROUTE_SPEAKER);
+    }
+  }
+
+  private void toggleCallRecording(@NonNull Context context) {
+    CallRecorder recorder = CallRecorder.getInstance();
+    if (recorder.isRecording()) {
+      recorder.finishRecording();
+      return;
+    }
+    CallList callList = InCallPresenter.getInstance().getCallList();
+    DialerCall activeCall = callList != null ? callList.getActiveCall() : null;
+    if (activeCall == null || activeCall.isVideoCall() || !recorder.isEnabled()) {
+      return;
+    }
+    for (String permission : CallRecorder.REQUIRED_PERMISSIONS) {
+      if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+        InCallPresenter.getInstance().showInCall(false, false);
+        return;
+      }
+    }
+    recorder.startRecording(activeCall.getNumber(), activeCall.getCreationTimeMillis());
   }
 
   private void sendToLocalVoicemail(String callId) {
