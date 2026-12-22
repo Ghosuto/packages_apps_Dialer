@@ -16,12 +16,17 @@
 
 package com.android.dialer.contactphoto;
 
+import android.content.Context;
+
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
+import androidx.preference.PreferenceManager;
 
 import com.android.dialer.R;
 
 public final class CallerPhotoFallbacks {
+  private static final String KEY_NO_CALLER_SCREEN = "no_caller_screen";
+
   private static final int[] PHOTOS = {
     R.drawable.caller_fallback_img1,
     R.drawable.caller_fallback_img2,
@@ -34,7 +39,11 @@ public final class CallerPhotoFallbacks {
   private CallerPhotoFallbacks() {}
 
   @DrawableRes
-  public static int forCall(@NonNull String uniqueCallId) {
+  public static int forCall(@NonNull Context context, @NonNull String uniqueCallId) {
+    if (PreferenceManager.getDefaultSharedPreferences(context)
+        .getBoolean(KEY_NO_CALLER_SCREEN, true)) {
+      return 0;
+    }
     return PHOTOS[Math.floorMod(uniqueCallId.hashCode(), PHOTOS.length)];
   }
 }

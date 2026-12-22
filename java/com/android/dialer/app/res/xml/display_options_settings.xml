@@ -63,6 +63,13 @@
       app:iconSpaceReserved="false"/>
 
   <SwitchPreferenceCompat
+      android:key="no_caller_screen"
+      android:title="@string/no_caller_screen_title"
+      android:summary="@string/no_caller_screen_summary"
+      android:defaultValue="true"
+      app:iconSpaceReserved="false"/>
+
+  <SwitchPreferenceCompat
       android:key="rounded_call_screen_controls"
       android:title="@string/rounded_call_screen_controls_title"
       android:summary="@string/rounded_call_screen_controls_summary"

@@ -53,6 +53,8 @@
     <string name="caller_screen_style_fullscreen">Fullscreen</string>
     <string name="caller_screen_style_cookie">Cookie</string>
     <string name="caller_screen_style_hyperos">HyperOS Style</string>
+    <string name="no_caller_screen_title">No caller screen</string>
+    <string name="no_caller_screen_summary">Show a plain background instead of a random picture. Caller photos you set and contact photos are still shown.</string>
     <string name="rounded_call_screen_controls_title">Call screen control UI</string>
     <string name="rounded_call_screen_controls_summary">Use rounded controls and keypad with any caller screen style.</string>
 </resources>

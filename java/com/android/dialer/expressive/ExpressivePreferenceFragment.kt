@@ -219,6 +219,7 @@ private fun preferenceSymbol(pref: Preference): DialerSymbol {
         key.contains("hide_keyboard_on_scroll") -> DialerSymbol.Keypad
         key == "group_contacts_by_name" -> DialerSymbol.People
         key.contains("hide_saved_contact") -> DialerSymbol.Lock
+        key == "no_caller_screen" -> DialerSymbol.Photo
         key.contains("caller_screen_spam_warning") -> DialerSymbol.Block
         key.contains("ringtone") || key.contains("notification") -> DialerSymbol.Bell
         key.contains("dtmf") -> DialerSymbol.Keypad

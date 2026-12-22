@@ -616,7 +616,8 @@ public class CallCardPresenter
                       context, primary.hasProperty(Details.PROPERTY_GENERIC_CONFERENCE)))
               .setNameIsNumber(false)
               .setPhotoType(ContactPhotoType.DEFAULT_PLACEHOLDER)
-              .setFallbackPhotoResId(CallerPhotoFallbacks.forCall(primary.getUniqueCallId()))
+              .setFallbackPhotoResId(
+                  CallerPhotoFallbacks.forCall(context, primary.getUniqueCallId()))
               .setIsSipCall(false)
               .setIsContactPhotoShown(showContactPhoto)
               .setIsWorkCall(hasWorkCallProperty)
@@ -669,7 +670,8 @@ public class CallCardPresenter
               .setPhoto(primaryContactInfo.photo)
               .setPhotoUri(primaryContactInfo.displayPhotoUri)
               .setPhotoType(primaryContactInfo.photoType)
-              .setFallbackPhotoResId(CallerPhotoFallbacks.forCall(primary.getUniqueCallId()))
+              .setFallbackPhotoResId(
+                  CallerPhotoFallbacks.forCall(context, primary.getUniqueCallId()))
               .setIsSipCall(primaryContactInfo.isSipCall)
               .setIsContactPhotoShown(showContactPhoto)
               .setIsWorkCall(hasWorkCallProperty || isWorkContact)
