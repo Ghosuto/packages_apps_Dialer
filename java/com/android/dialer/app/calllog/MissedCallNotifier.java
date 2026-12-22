@@ -52,6 +52,7 @@ import com.android.dialer.R;
 import com.android.dialer.app.MainComponent;
 import com.android.dialer.app.calllog.CallLogNotificationsQueryHelper.NewCall;
 import com.android.dialer.app.contactinfo.ContactPhotoLoader;
+import com.android.dialer.callbackreminder.CallbackReminderActivity;
 import com.android.dialer.callintent.CallInitiationType;
 import com.android.dialer.callintent.CallIntentBuilder;
 import com.android.dialer.common.LogUtil;
@@ -359,6 +360,14 @@ public class MissedCallNotifier implements Worker<Pair<Integer, String>, Void> {
                       createSendSmsFromNotificationPendingIntent(call.number, call.callsUri))
                   .build());
         }
+
+        builder.addAction(
+            new Notification.Action.Builder(
+                    Icon.createWithResource(context, R.drawable.ic_ms_notifications_24),
+                    context.getString(R.string.callback_reminder_remind_me),
+                    CallbackReminderActivity.createPickPendingIntent(
+                        context, call.number, contactInfo.name, call.callsUri))
+                .build());
       }
     }
 

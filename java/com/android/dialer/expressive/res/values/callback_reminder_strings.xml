@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="callback_reminder_title">Call-back reminder</string>
+    <string name="callback_reminder_remind_me">Remind me</string>
+    <string name="callback_reminder_short_reply">Reply</string>
+    <string name="callback_reminder_remind_me_to_call">Remind me to call back</string>
+    <string name="callback_reminder_call_back">Call back %1$s</string>
+    <string name="callback_reminder_choose_time">Choose when to be reminded</string>
+    <string name="callback_reminder_declines_call">Choosing a time declines this call</string>
+    <string name="callback_reminder_fifteen_minutes">In 15 minutes</string>
+    <string name="callback_reminder_one_hour">In 1 hour</string>
+    <string name="callback_reminder_tonight">Tonight</string>
+    <string name="callback_reminder_tomorrow_morning">Tomorrow morning</string>
+    <string name="callback_reminder_custom">Custom time</string>
+    <string name="callback_reminder_today">Today</string>
+    <string name="callback_reminder_tomorrow">Tomorrow</string>
+    <string name="callback_reminder_confirm">Set reminder</string>
+    <string name="callback_reminder_decline_and_set">Decline and set</string>
+    <string name="callback_reminder_cancel">Cancel reminder</string>
+    <string name="callback_reminder_snooze">Snooze</string>
+    <string name="callback_reminder_set">Reminder set for %1$s</string>
+</resources>

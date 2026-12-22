@@ -58,7 +58,7 @@ internal fun NumberActionsDialog(
     onWhatsApp: () -> Unit,
     onFavorite: () -> Unit, onCopy: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit,
     onPhoto: () -> Unit, onRemovePhoto: () -> Unit, onRecordings: () -> Unit,
-    onDelete: (() -> Unit)? = null
+    onRemind: (() -> Unit)? = null, onDelete: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val repository = remember(context) { DialerRepository(context) }
@@ -73,6 +73,7 @@ internal fun NumberActionsDialog(
     }
     val photoState = rememberCallerPhotoState(number, 512)
     val photo = photoState.image
+    val remindLabel = stringResource(R.string.callback_reminder_remind_me_to_call)
     val whatsappLabel = stringResource(R.string.expressive_whatsapp_message)
     val recordingsLabel = stringResource(R.string.expressive_call_recording)
     val copyLabel = stringResource(R.string.expressive_copy_number)
@@ -84,6 +85,7 @@ internal fun NumberActionsDialog(
     val reportSpamLabel = stringResource(R.string.expressive_report_spam)
     val deleteLabel = stringResource(R.string.expressive_delete_history)
     val secondaryActions = buildList {
+        if (onRemind != null) add(SheetActionItem(DialerSymbol.Bell, remindLabel, onClick = onRemind))
         add(SheetActionItem(DialerSymbol.Message, whatsappLabel, enabled = number.isNotBlank(), onClick = onWhatsApp))
         add(SheetActionItem(DialerSymbol.Record, recordingsLabel, enabled = number.isNotBlank(), onClick = onRecordings))
         add(SheetActionItem(DialerSymbol.Copy, copyLabel, onClick = onCopy))

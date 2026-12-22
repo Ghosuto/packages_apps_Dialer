@@ -82,6 +82,7 @@ public final class NotificationChannelManager {
     createIncomingCallChannel(context);
     createOngoingCallChannel(context);
     createMissedCallChannel(context);
+    createCallbackReminderChannel(context);
     createDefaultChannel(context);
     VoicemailChannelUtils.createAllChannels(context);
   }
@@ -107,6 +108,7 @@ public final class NotificationChannelManager {
     result.add(NotificationChannelId.INCOMING_CALL);
     result.add(NotificationChannelId.ONGOING_CALL);
     result.add(NotificationChannelId.MISSED_CALL);
+    result.add(NotificationChannelId.CALLBACK_REMINDER);
     result.add(NotificationChannelId.DEFAULT);
     result.addAll(VoicemailChannelUtils.getAllChannelIds(context));
     return result;
@@ -151,6 +153,18 @@ public final class NotificationChannelManager {
     channel.enableVibration(true);
     channel.setSound(
         null, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+    context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
+  }
+
+  private static void createCallbackReminderChannel(@NonNull Context context) {
+    NotificationChannel channel =
+        new NotificationChannel(
+            NotificationChannelId.CALLBACK_REMINDER,
+            context.getText(R.string.notification_channel_callback_reminder),
+            NotificationManager.IMPORTANCE_HIGH);
+    channel.setShowBadge(true);
+    channel.enableLights(true);
+    channel.enableVibration(true);
     context.getSystemService(NotificationManager.class).createNotificationChannel(channel);
   }
 

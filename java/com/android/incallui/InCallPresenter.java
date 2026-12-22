@@ -351,6 +351,7 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
     this.callList.addListener(activeCallsListener);
 
     com.android.dialer.localvoicemail.LocalVoicemailManager.init(context);
+    com.android.dialer.callbackreminder.CallbackReminderCallObserver.init(context);
 
     VideoPauseController.getInstance().setUp(this);
 
