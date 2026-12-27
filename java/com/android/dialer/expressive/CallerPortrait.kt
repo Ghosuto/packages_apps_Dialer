@@ -17,6 +17,12 @@
 package com.android.dialer.expressive
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -89,12 +95,29 @@ internal fun CarrierSpamWarningOverlay(status: Int, modifier: Modifier = Modifie
 internal fun RoundedCallerAvatar(photo: ImageBitmap?, modifier: Modifier = Modifier, @DrawableRes fallbackPhotoResId: Int = 0) {
     val colors = MaterialTheme.colorScheme
     val painter = rememberCallerPhotoPainter(photo, fallbackPhotoResId)
-    Surface(modifier, shape = MaterialShapes.Cookie9Sided.toShape(), color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer) {
-        if (painter != null) {
-            Image(painter, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Box(contentAlignment = Alignment.Center) {
+    val transition = rememberInfiniteTransition(label = "cookie avatar rotation")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 20000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "cookie rotation degrees"
+    )
+    Surface(
+        modifier.graphicsLayer { rotationZ = rotation },
+        shape = MaterialShapes.Cookie9Sided.toShape(),
+        color = colors.secondaryContainer,
+        contentColor = colors.onSecondaryContainer
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { rotationZ = -rotation },
+            contentAlignment = Alignment.Center
+        ) {
+            if (painter != null) {
+                Image(painter, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
                 Symbol(DialerSymbol.Person, modifier = Modifier.fillMaxSize(.8f)
                     .graphicsLayer { alpha = .65f })
             }
