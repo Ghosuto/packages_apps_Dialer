@@ -30,6 +30,7 @@ import androidx.annotation.MainThread;
 
 import com.android.dialer.common.Assert;
 import com.android.dialer.common.LogUtil;
+import com.android.dialer.localvoicemail.LocalVoicemailManager;
 
 import java.util.List;
 
@@ -71,6 +72,13 @@ public class TelecomAdapter implements InCallServiceListener {
   }
 
   public void mute(boolean shouldMute) {
+    if (!shouldMute) {
+      LocalVoicemailManager voicemail = LocalVoicemailManager.getInstance();
+      if (voicemail != null && voicemail.getVoicemailCall() != null) {
+        LogUtil.i("TelecomAdapter.mute", "ignoring unmute during local voicemail");
+        return;
+      }
+    }
     if (inCallService != null) {
       inCallService.setMuted(shouldMute);
     } else {
