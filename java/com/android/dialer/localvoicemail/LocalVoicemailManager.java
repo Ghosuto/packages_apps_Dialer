@@ -63,7 +63,6 @@ public final class LocalVoicemailManager
   private Runnable mAwaitActiveRunnable;
   private int mScheduleGeneration;
   private boolean mVoicemailSessionStarted;
-  private boolean mPlayingGreeting;
   private boolean mRecording;
   private boolean mEndingSession;
   private boolean mOwnsMute;
@@ -202,11 +201,10 @@ public final class LocalVoicemailManager
     cancelPendingAutoAnswer();
     mActiveVoicemailCall = call;
     mVoicemailSessionStarted = false;
-    mPlayingGreeting = true;
     mRecording = false;
     mEndingSession = false;
     try {
-      acquireMuteForGreeting();
+      acquireMute();
       CallRecorder.getInstance().finishRecording();
       notifySessionChanged();
       call.answer(VideoProfile.STATE_AUDIO_ONLY);
@@ -237,45 +235,22 @@ public final class LocalVoicemailManager
     if (mActiveVoicemailCall != call || mVoicemailSessionStarted || mEndingSession
         || call.getState() != DialerCallState.ACTIVE || !isCallAudioReady()) return;
     mVoicemailSessionStarted = true;
-    mPlayingGreeting = true;
     if (mAwaitActiveRunnable != null) mHandler.removeCallbacks(mAwaitActiveRunnable);
     mAwaitActiveRunnable = null;
     try {
-      unmuteForGreeting();
+      silenceMicrophone();
       mAudioController.startVoicemailSession(
           TextUtils.isEmpty(call.getNumber()) ? "Unknown" : call.getNumber(),
           LocalVoicemailPreferences.getMaxDurationSeconds(mContext), call.getAccountHandle(),
           new LocalVoicemailAudioController.AudioControllerCallback() {
             @Override
             public void onGreetingStarted() {
-              if (mActiveVoicemailCall == call && !mEndingSession) {
-                mPlayingGreeting = true;
-                try {
-                  unmuteForGreeting();
-                } catch (RuntimeException exception) {
-                  failSession(call, exception);
-                  return;
-                }
-                notifySessionChanged();
-              }
-            }
-
-            @Override
-            public void onGreetingFinished() {
-              if (mActiveVoicemailCall == call && !mEndingSession) {
-                mPlayingGreeting = false;
-                try {
-                  silenceMicrophone();
-                } catch (RuntimeException exception) {
-                  failSession(call, exception);
-                }
-              }
+              if (mActiveVoicemailCall == call && !mEndingSession) notifySessionChanged();
             }
 
             @Override
             public void onRecordingStarted() {
               if (mActiveVoicemailCall == call && !mEndingSession) {
-                mPlayingGreeting = false;
                 mRecording = true;
                 try {
                   silenceMicrophone();
@@ -348,7 +323,6 @@ public final class LocalVoicemailManager
     if (mAwaitActiveRunnable != null) mHandler.removeCallbacks(mAwaitActiveRunnable);
     mAwaitActiveRunnable = null;
     mEndingSession = true;
-    mPlayingGreeting = false;
     mRecording = false;
     if (call.getState() == DialerCallState.DISCONNECTED) {
       clearSession();
@@ -366,7 +340,6 @@ public final class LocalVoicemailManager
     mAwaitActiveRunnable = null;
     mActiveVoicemailCall = null;
     mVoicemailSessionStarted = false;
-    mPlayingGreeting = false;
     mRecording = false;
     mEndingSession = false;
     restoreMicrophone();
@@ -416,13 +389,9 @@ public final class LocalVoicemailManager
   @Override
   public void onAudioStateChanged(CallAudioState audio) {
     DialerCall call = mActiveVoicemailCall;
-    if (call == null || audio == null) return;
+    if (call == null || audio == null || audio.isMuted()) return;
     try {
-      if (mPlayingGreeting) {
-        if (audio.isMuted()) unmuteForGreeting();
-      } else if (!audio.isMuted()) {
-        silenceMicrophone();
-      }
+      silenceMicrophone();
     } catch (RuntimeException exception) {
       failSession(call, exception);
     }
@@ -435,17 +404,12 @@ public final class LocalVoicemailManager
     mRingingCall = null;
   }
 
-  private void acquireMuteForGreeting() {
+  private void acquireMute() {
     CallAudioState audio = AudioModeProvider.getInstance().getAudioState();
     mPreviousTelecomMute = audio != null && audio.isMuted();
     mPreviousMicrophoneMute = mAudioManager != null && mAudioManager.isMicrophoneMute();
     mOwnsMute = true;
-    unmuteForGreeting();
-  }
-
-  private void unmuteForGreeting() {
-    if (mAudioManager != null) mAudioManager.setMicrophoneMute(false);
-    TelecomAdapter.getInstance().mute(false);
+    silenceMicrophone();
   }
 
   private void silenceMicrophone() {

@@ -53,14 +53,11 @@ public final class LocalVoicemailAudioController {
   static final int BYTES_PER_SECOND = SAMPLE_RATE * 2;
   static final int MAX_GREETING_SECONDS = 30;
   private static final long UPLINK_SETTLE_DELAY_MS = 500;
-  private static final long UPLINK_UNMUTE_WAIT_MS = 500;
-  private static final long POST_GREETING_MUTE_DELAY_MS = 100;
   private static final long ROUTE_CHECK_INTERVAL_MS = 250;
   private static final int TRAILING_SILENCE_BYTES = SAMPLE_RATE / 2;
 
   public interface AudioControllerCallback {
     void onGreetingStarted();
-    void onGreetingFinished();
     void onRecordingStarted();
     void onRecordingCompleted(@Nullable File recordedFile, long durationSeconds);
     void onError(String message, Exception exception);
@@ -138,16 +135,13 @@ public final class LocalVoicemailAudioController {
       byte[] greeting = readGreeting();
       if (session.stopped) return;
       postGreetingStarted(session);
-      waitForUplinkReady(session);
+      sleepInterruptibly(session, UPLINK_SETTLE_DELAY_MS);
       if (session.stopped) return;
       Log.i(TAG, "Starting voicemail greeting: mode=" + mAudioManager.getMode()
           + " micMuted=" + mAudioManager.isMicrophoneMute()
           + " greetingBytes=" + greeting.length);
       playGreetingWithFallback(session, greeting);
       releaseTrack(session);
-      if (session.stopped) return;
-      postGreetingFinished(session);
-      sleepInterruptibly(session, POST_GREETING_MUTE_DELAY_MS);
       if (session.stopped) return;
       AudioFormat input = new AudioFormat.Builder()
           .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SAMPLE_RATE)
@@ -181,15 +175,6 @@ public final class LocalVoicemailAudioController {
           session.callback.onRecordingCompleted(completedMessage, completedDuration);
         }
       });
-    }
-  }
-
-  private void waitForUplinkReady(Session session) throws InterruptedException {
-    sleepInterruptibly(session, UPLINK_SETTLE_DELAY_MS);
-    long unmuteDeadline = SystemClock.elapsedRealtime() + UPLINK_UNMUTE_WAIT_MS;
-    while (!session.stopped && mAudioManager != null && mAudioManager.isMicrophoneMute()
-        && SystemClock.elapsedRealtime() < unmuteDeadline) {
-      Thread.sleep(25);
     }
   }
 
@@ -529,10 +514,6 @@ public final class LocalVoicemailAudioController {
 
   private void postGreetingStarted(Session session) {
     postIfActive(session, () -> session.callback.onGreetingStarted());
-  }
-
-  private void postGreetingFinished(Session session) {
-    postIfActive(session, () -> session.callback.onGreetingFinished());
   }
 
   private void postRecordingStarted(Session session) {
