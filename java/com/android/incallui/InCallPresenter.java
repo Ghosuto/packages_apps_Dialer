@@ -863,10 +863,17 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
     }
 
     if (!callList.hasLiveCall()
-        && !call.getLogState().isIncoming
+        && !call.isEmergencyCall()
         && !isSecretCode(call.getNumber())
         && !call.isVoiceMailNumber()) {
-      PostCall.onCallDisconnected(context, call.getNumber(), call.getConnectTimeMillis());
+      com.android.dialer.expressive.PostCallSummaryStore.recordDisconnect(
+          context,
+          call.getNumber(),
+          call.getConnectTimeMillis(),
+          call.getLogState().isIncoming);
+      if (!call.getLogState().isIncoming) {
+        PostCall.onCallDisconnected(context, call.getNumber(), call.getConnectTimeMillis());
+      }
     }
   }
 

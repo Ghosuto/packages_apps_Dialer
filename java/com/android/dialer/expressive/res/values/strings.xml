@@ -108,6 +108,10 @@
     <string name="expressive_continue">Continue</string>
     <string name="expressive_all">All calls</string>
     <string name="expressive_missed">Missed</string>
+    <string name="expressive_post_call_summary_title">Post-call action sheet</string>
+    <string name="expressive_post_call_summary_desc">Show quick actions to save, message, or set a reminder after a call ends</string>
+    <string name="expressive_post_call_duration">Call ended · %1$s</string>
+    <string name="expressive_post_call_recordings">Call recordings (%1$d)</string>
     <string name="expressive_no_calls">A fresh start</string>
     <string name="expressive_no_calls_body">Your recent calls will appear here.</string>
     <string name="expressive_no_results">Try a different name or number.</string>

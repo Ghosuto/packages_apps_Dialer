@@ -22,6 +22,12 @@
         android:summary="@string/enable_post_call_summary" />
 
     <SwitchPreferenceCompat
+        android:key="post_call_summary_sheet"
+        android:title="@string/expressive_post_call_summary_title"
+        android:summary="@string/expressive_post_call_summary_desc"
+        android:defaultValue="true" />
+
+    <SwitchPreferenceCompat
         android:key="disable_proximity_sensor"
         android:title="@string/disable_proximity_sensor_title"
         android:summary="@string/disable_proximity_sensor_summary"
