@@ -64,6 +64,7 @@ fun DialerHome(
     keypad: Boolean, compactFloatingBar: Boolean = false, hideKeyboardOnScroll: Boolean = true,
     groupContactsByName: Boolean = true, bottomDialpadBackspace: Boolean = true,
     hiddenNavItems: Set<String> = emptySet(),
+    floatingBarBlur: Boolean = false,
     onTab: (Int) -> Unit, onQuery: (String) -> Unit, onDigits: (String) -> String,
     onKeypad: (Boolean) -> Unit, onCall: (String) -> Unit, onVideo: (String) -> Unit, onVoicemail: () -> Unit,
     onPermissions: () -> Unit, onRetry: () -> Unit, onStar: (Person) -> Unit,
@@ -111,6 +112,7 @@ fun DialerHome(
     val recentContactMatches = remember(data.people, data.contactsAllowed, query, missedOnly) {
         if (query.isBlank() || missedOnly || !data.contactsAllowed) emptyList() else searchPeople(data.people, query)
     }
+    val glassBackdrop = rememberDialerGlassBackdrop()
     Scaffold(containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
@@ -121,7 +123,12 @@ fun DialerHome(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FloatingDialerBar(
-                    tab, labels, onTab, compactFloatingBar, hiddenNavItems,
+                    selected = tab,
+                    labels = labels,
+                    onSelect = onTab,
+                    compact = compactFloatingBar,
+                    hiddenItems = hiddenNavItems,
+                    glass = glassBackdrop.takeIf { floatingBarBlur },
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 ExpressiveTile(
@@ -165,7 +172,22 @@ fun DialerHome(
                 }
             }
         }
-        Column(Modifier.padding(contentInsets).consumeWindowInsets(padding).fillMaxSize().widthIn(max = 840.dp)) {
+        Column(
+            Modifier
+                .padding(contentInsets)
+                .consumeWindowInsets(padding)
+                .fillMaxSize()
+                .widthIn(max = 840.dp)
+                .then(
+                    if (floatingBarBlur) {
+                        Modifier
+                            .dialerGlassSource(glassBackdrop)
+                            .background(MaterialTheme.colorScheme.surface)
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             val liveCalls by VoipCalls.calls.collectAsState()
             liveCalls.forEach { call ->
                 FilledTonalButton(

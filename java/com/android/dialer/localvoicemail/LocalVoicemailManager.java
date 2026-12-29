@@ -140,9 +140,21 @@ public final class LocalVoicemailManager
     LocalVoicemailStore.retryPending(context);
   }
 
+  public boolean canSendActiveCallToVoicemail(@Nullable DialerCall call) {
+    return call != null && call.getState() == DialerCallState.ACTIVE && canStartSession(call);
+  }
+
+  public void sendActiveCallToVoicemail(@NonNull DialerCall call) {
+    if (canSendActiveCallToVoicemail(call)) startSession(call, false);
+  }
+
   private boolean canScreen(DialerCall call) {
+    return isRinging(call) && call != mUserAnsweredCall && canStartSession(call);
+  }
+
+  private boolean canStartSession(DialerCall call) {
     if (!LocalVoicemailPreferences.isEnabled(mContext)
-        || call == mUserAnsweredCall || mActiveVoicemailCall != null || mAudioController.isSessionBusy()
+        || mActiveVoicemailCall != null || mAudioController.isSessionBusy()
         || call.isEmergencyCall() || !LocalVoicemailAudioController.isSupported(mContext)) return false;
     TelecomManager telecom = mContext.getSystemService(TelecomManager.class);
     if (telecom == null || call.getAccountHandle() == null) return false;
@@ -159,7 +171,7 @@ public final class LocalVoicemailManager
       int state = other.getState();
       if (other != call && DialerCallState.isConnectingOrConnected(state)) return false;
     }
-    return isRinging(call);
+    return true;
   }
 
   private static boolean isRinging(DialerCall call) {
@@ -198,6 +210,10 @@ public final class LocalVoicemailManager
       if (mRingingCall == call) cancelPendingAutoAnswer();
       return;
     }
+    startSession(call, true);
+  }
+
+  private void startSession(DialerCall call, boolean answer) {
     cancelPendingAutoAnswer();
     mActiveVoicemailCall = call;
     mVoicemailSessionStarted = false;
@@ -207,7 +223,7 @@ public final class LocalVoicemailManager
       acquireMute();
       CallRecorder.getInstance().finishRecording();
       notifySessionChanged();
-      call.answer(VideoProfile.STATE_AUDIO_ONLY);
+      if (answer) call.answer(VideoProfile.STATE_AUDIO_ONLY);
     } catch (RuntimeException exception) {
       failSession(call, exception);
       return;

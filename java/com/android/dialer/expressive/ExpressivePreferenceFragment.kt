@@ -214,6 +214,8 @@ private fun preferenceSymbol(pref: Preference): DialerSymbol {
         key.contains("monochrome") -> DialerSymbol.Photo
         key.contains("hide_call_status_bar") -> DialerSymbol.Accessibility
         key.contains("compact_floating_bar") -> DialerSymbol.History
+        key.contains("floating_bar_blur") -> DialerSymbol.Photo
+        key == "liquid_glass_lens" -> DialerSymbol.Photo
         key.contains("hidden_nav_items") -> DialerSymbol.More
         key == "bottom_dialpad_backspace" -> DialerSymbol.Backspace
         key.contains("hide_keyboard_on_scroll") -> DialerSymbol.Keypad

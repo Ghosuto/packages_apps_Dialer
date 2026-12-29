@@ -16,7 +16,8 @@
 
 package com.android.dialer.expressive
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -52,7 +54,8 @@ internal fun HyperOsCallControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
-    endCall: Boolean = false
+    endCall: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = LocalContentColor.current
@@ -78,11 +81,18 @@ internal fun HyperOsCallControl(
                     this.selected = selected
                     contentDescription = label
                 }
-                .clickable(enabled = enabled, role = Role.Button,
-                    interactionSource = interaction, indication = LocalIndication.current) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
+                .combinedClickable(enabled = enabled, role = Role.Button,
+                    interactionSource = interaction, indication = LocalIndication.current,
+                    onLongClick = onLongClick?.let { longClick ->
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            longClick()
+                        }
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }),
             shape = shape,
             color = when {
                 endCall -> EndCallRed
@@ -94,7 +104,11 @@ internal fun HyperOsCallControl(
                 endCall -> Color.White
                 selected -> Color.Black
                 else -> foreground
-            }
+            },
+            border = if (!selected && !endCall) BorderStroke(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f)))
+            ) else null
         ) {
             Box(contentAlignment = Alignment.Center) { Symbol(symbol, modifier = Modifier.size(28.dp)) }
         }

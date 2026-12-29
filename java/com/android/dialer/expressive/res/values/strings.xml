@@ -206,6 +206,11 @@
     <string name="expressive_swap_sim">Switch SIM</string>
     <string name="expressive_swap">Swap</string>
     <string name="expressive_note_sent">Note sent</string>
+    <string name="expressive_summarise">Summarise</string>
+    <string name="expressive_summarise_prompt">Record call to generate AI summary</string>
+    <string name="expressive_more">More</string>
+    <string name="expressive_end">End</string>
+    <string name="expressive_dial_pad">Dial pad</string>
     <string name="expressive_decline">Decline</string>
     <string name="expressive_answer">Answer</string>
     <string name="expressive_incoming_swipe_accessibility">Swipe up to answer or down to decline</string>
@@ -248,4 +253,9 @@
     <string name="expressive_speed_dial_contacts_unavailable">Contacts are unavailable. Enter a number to save a shortcut.</string>
     <string name="expressive_speed_dial_use_number">Save number</string>
     <string name="expressive_speed_dial_unassigned_key">Shortcut %1$d is not set up yet. Set it up in Speed dial.</string>
+    <string name="expressive_liquid_glass_lens">Liquid lens glass</string>
+    <string name="expressive_liquid_glass_lens_summary">Add optical rim refraction to frosted glass bars and call controls</string>
+    <string name="expressive_call_transport_wifi" translatable="false">VoWiFi</string>
+    <string name="expressive_call_transport_lte" translatable="false">VoLTE</string>
+    <string name="expressive_call_transport_nr" translatable="false">VoNR</string>
 </resources>

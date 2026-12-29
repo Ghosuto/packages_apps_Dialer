@@ -22,12 +22,15 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.provider.CallLog.Calls
 import android.view.View
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Modifier
@@ -153,15 +156,24 @@ class ExpressiveAnswerFragment : ExpressiveCallFragment(), AnswerScreen {
         }
     }
     @Composable
-    override fun AnswerActions() {
+    override fun AnswerActions(glassBackdrop: DialerGlassBackdrop?) {
         LaunchedEffect(takingAction) {
             if (takingAction) { kotlinx.coroutines.delay(5000); takingAction = false }
         }
         val actionsEnabled = canTakeAction()
         val voicemailEnabled = com.android.dialer.localvoicemail.LocalVoicemailManager.getInstance()
             ?.canSendToVoicemail(CallList.getInstance().getCallById(getCallId())) == true
-        if (incomingCallStyle == INCOMING_CALL_STYLE_DEFAULT) IncomingCallHandle(enabled = actionsEnabled)
-        if (incomingCallStyle == INCOMING_CALL_STYLE_GOOGLE) IncomingCallGoogleHandle(enabled = actionsEnabled)
+        val callerStyle = rememberCallerScreenStyle()
+        if (incomingCallStyle == INCOMING_CALL_STYLE_DEFAULT) IncomingCallHandle(
+            enabled = actionsEnabled,
+            callerStyle = callerStyle,
+            glassBackdrop = glassBackdrop
+        )
+        if (incomingCallStyle == INCOMING_CALL_STYLE_GOOGLE) IncomingCallGoogleHandle(
+            enabled = actionsEnabled,
+            callerStyle = callerStyle,
+            glassBackdrop = glassBackdrop
+        )
         if (primaryInfoState.answeringDisconnectsOngoingCall()) Text(stringResource(R.string.expressive_answer_ends_call), Modifier.padding(12.dp))
         if (allowAnswerAndRelease()) TextButton(onClick = ::answerAndReleaseCall, enabled = actionsEnabled) {
             Text(stringResource(R.string.expressive_answer_release))
@@ -170,11 +182,12 @@ class ExpressiveAnswerFragment : ExpressiveCallFragment(), AnswerScreen {
         val showVoicemail = voicemailEnabled && incomingCallStyle != INCOMING_CALL_STYLE_IOS
         val showRemind = remember(primaryInfoState) { canRemind() }
         if (showReply || showVoicemail || showRemind) {
-            AnswerActionRow(showReply, showVoicemail, showRemind, actionsEnabled)
+            AnswerActionRow(showReply, showVoicemail, showRemind, actionsEnabled, callerStyle, glassBackdrop)
         }
         if (incomingCallStyle == INCOMING_CALL_STYLE_IOS) IncomingCallButtons(
             enabled = actionsEnabled, onAnswer = ::answerCall, onReject = ::rejectCall,
             onVoicemail = if (voicemailEnabled) (::answerAsVoicemail) else null,
+            callerStyle = callerStyle,
             modifier = Modifier.padding(top = 28.dp, bottom = 24.dp))
         if (primaryInfoState.isSpam() || primaryInfoState.carrierSpamStatus() == com.android.dialer.spam.CarrierCallIdentity.SPAM_CONFIRMED ||
                 primaryInfoState.carrierSpamStatus() == com.android.dialer.spam.CarrierCallIdentity.SPAM_SUSPECTED) {
@@ -218,7 +231,55 @@ class ExpressiveAnswerFragment : ExpressiveCallFragment(), AnswerScreen {
         }
     }
     @Composable
-    private fun AnswerActionRow(showReply: Boolean, showVoicemail: Boolean, showRemind: Boolean, enabled: Boolean) {
+    private fun AnswerActionRow(
+        showReply: Boolean, showVoicemail: Boolean, showRemind: Boolean, enabled: Boolean,
+        callerStyle: String, glassBackdrop: DialerGlassBackdrop? = null
+    ) {
+        val useLiveGlass = glassBackdrop != null && (
+            callerStyle == CALLER_STYLE_COLOROS17 ||
+            callerStyle == CALLER_STYLE_ONEUI9 ||
+            callerStyle == CALLER_STYLE_NOS_REDESIGN
+        )
+        val containerColor = when {
+            useLiveGlass -> Color.Transparent
+            callerStyle == CALLER_STYLE_NOS_REDESIGN -> Color(0xFF242424).copy(alpha = 0.85f)
+            callerStyle == CALLER_STYLE_COLOROS17 -> Color.White.copy(alpha = 0.16f)
+            callerStyle == CALLER_STYLE_ONEUI9 -> Color.White.copy(alpha = 0.18f)
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val glassTint = when (callerStyle) {
+            CALLER_STYLE_NOS_REDESIGN -> Color(0xFF1E1E1E).copy(alpha = 0.62f)
+            CALLER_STYLE_COLOROS17 -> Color.White.copy(alpha = 0.14f)
+            CALLER_STYLE_ONEUI9 -> Color.White.copy(alpha = 0.16f)
+            else -> Color.White.copy(alpha = 0.14f)
+        }
+        val contentColor = when (callerStyle) {
+            CALLER_STYLE_NOS_REDESIGN, CALLER_STYLE_COLOROS17, CALLER_STYLE_ONEUI9 -> Color.White
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+        val border = when (callerStyle) {
+            CALLER_STYLE_NOS_REDESIGN -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+            CALLER_STYLE_COLOROS17 -> BorderStroke(1.1.dp, Color.White.copy(alpha = 0.30f))
+            CALLER_STYLE_ONEUI9 -> BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+            else -> null
+        }
+        val pillGlassModifier = if (useLiveGlass && glassBackdrop != null) {
+            Modifier
+                .dialerGlass(
+                    backdrop = glassBackdrop,
+                    shape = CircleShape,
+                    blurRadius = 22.dp,
+                    tint = glassTint,
+                    highlight = Color.White.copy(alpha = 0.28f)
+                )
+                .clip(CircleShape)
+        } else {
+            Modifier
+        }
+        val buttonColors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        )
         val reply = stringResource(R.string.expressive_reply)
         val shortReply = stringResource(R.string.callback_reminder_short_reply)
         val voicemail = stringResource(R.string.expressive_voicemail)
@@ -251,36 +312,37 @@ class ExpressiveAnswerFragment : ExpressiveCallFragment(), AnswerScreen {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (showReply) AnswerActionButton(DialerSymbol.Message, if (compactReply) shortReply else reply,
-                    enabled, ::openResponses)
+                    enabled, ::openResponses, buttonColors, border, pillGlassModifier)
                 if (showVoicemail) AnswerActionButton(DialerSymbol.Voicemail, voicemail, enabled, ::answerAsVoicemail,
-                    if (showRemind) Modifier.weight(1f, fill = false) else Modifier)
+                    buttonColors, border,
+                    (if (showRemind) Modifier.weight(1f, fill = false) else Modifier).then(pillGlassModifier))
                 if (showRemind && compactRemind) FilledTonalIconButton(
                     onClick = ::openReminder,
                     enabled = enabled,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(48.dp).then(pillGlassModifier),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
+                        containerColor = containerColor,
+                        contentColor = contentColor
                     )
                 ) { Symbol(DialerSymbol.Bell, remind, Modifier.size(18.dp)) }
-                else if (showRemind) AnswerActionButton(DialerSymbol.Bell, remind, enabled, ::openReminder)
+                else if (showRemind) AnswerActionButton(DialerSymbol.Bell, remind, enabled, ::openReminder,
+                    buttonColors, border, pillGlassModifier)
             }
         }
     }
     @Composable
     private fun AnswerActionButton(
-        symbol: DialerSymbol, label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier
+        symbol: DialerSymbol, label: String, enabled: Boolean, onClick: () -> Unit,
+        colors: ButtonColors, border: BorderStroke?, modifier: Modifier = Modifier
     ) {
         FilledTonalButton(
             onClick = onClick,
             enabled = enabled,
             modifier = modifier.height(48.dp),
             shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
+            colors = colors,
+            border = border,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
         ) {
             Symbol(symbol, modifier = Modifier.size(18.dp))

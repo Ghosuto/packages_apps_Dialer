@@ -102,7 +102,8 @@ internal object VoipTelecomCalls {
             result.add(VoipCall(session.key, session.token, session.packageName, session.uid,
                 app, caller, incoming, state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING,
                 session.date, source?.notificationTime ?: session.date, actions,
-                source?.contentIntent, source?.contactUri, recordingEligible = state == Call.STATE_ACTIVE))
+                source?.contentIntent, source?.contactUri, avatar = source?.avatar,
+                recordingEligible = state == Call.STATE_ACTIVE))
         }
         return result
     }

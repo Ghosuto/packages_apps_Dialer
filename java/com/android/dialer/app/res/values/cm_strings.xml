@@ -53,6 +53,9 @@
     <string name="caller_screen_style_fullscreen">Fullscreen</string>
     <string name="caller_screen_style_cookie">Cookie</string>
     <string name="caller_screen_style_hyperos">HyperOS Style</string>
+    <string name="caller_screen_style_oneui9">One UI 9</string>
+    <string name="caller_screen_style_coloros17">ColorOS 17</string>
+    <string name="caller_screen_style_nos_redesign">NOS-Redesign</string>
     <string name="no_caller_screen_title">No caller screen</string>
     <string name="no_caller_screen_summary">Show a plain background instead of a random picture. Caller photos you set and contact photos are still shown.</string>
     <string name="rounded_call_screen_controls_title">Call screen control UI</string>

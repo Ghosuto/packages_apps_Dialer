@@ -77,6 +77,7 @@ enum class DialerSymbol(@DrawableRes val drawableRes: Int) {
     Message(R.drawable.ic_ms_chat_24),
     Add(R.drawable.ic_ms_add_24),
     Mic(R.drawable.ic_ms_mic_24),
+    MicOff(R.drawable.ic_ms_mic_off_24),
     Speaker(R.drawable.ic_ms_volume_up_24),
     Pause(R.drawable.ic_ms_pause_24),
     Stop(R.drawable.ic_ms_stop_24),
@@ -85,6 +86,8 @@ enum class DialerSymbol(@DrawableRes val drawableRes: Int) {
     Swap(R.drawable.ic_ms_swap_calls_24),
     Video(R.drawable.ic_ms_videocam_24),
     Record(R.drawable.ic_ms_fiber_manual_record_24),
+    Waveform(R.drawable.ic_ms_waveform_24),
+    Summarize(R.drawable.ic_ms_summarize_24),
     Block(R.drawable.ic_ms_block_24),
     Settings(R.drawable.ic_ms_settings_24),
     Person(R.drawable.ic_ms_person_24)
@@ -251,6 +254,7 @@ fun ExpressiveTile(
     selectedRadius: Dp = 20.dp,
     pressedRadius: Dp = 16.dp,
     shadowElevation: Dp = 0.dp,
+    performHaptic: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     color: Color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
@@ -288,7 +292,8 @@ fun ExpressiveTile(
             .combinedClickable(enabled = enabled, interactionSource = interaction,
                 indication = LocalIndication.current, role = Role.Button,
                 onLongClick = onLongClick, onLongClickLabel = onLongClickLabel, onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+                    if (performHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
                 }).padding(contentPadding),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             content = content)
@@ -309,6 +314,7 @@ fun FloatingDialerBar(
     onSelect: (Int) -> Unit,
     compact: Boolean = false,
     hiddenItems: Set<String> = emptySet(),
+    glass: DialerGlassBackdrop? = null,
     modifier: Modifier = Modifier
 ) {
     val items = listOf(
@@ -320,16 +326,33 @@ fun FloatingDialerBar(
     )
     val visibleItems = items.filter { it.key !in hiddenItems && it.index.toString() !in hiddenItems }
     val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(32.dp)
     Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f)),
+        shape = shape,
+        color = if (glass != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = if (glass != null) 0.dp else 2.dp,
+        border = if (glass != null) BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .35f)),
         modifier = modifier
             .widthIn(max = if (compact) 280.dp else 440.dp)
+            .then(
+                if (glass != null) {
+                    Modifier.dialerGlass(
+                        backdrop = glass,
+                        shape = shape,
+                        tint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                        highlight = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
     ) {
-        Row(Modifier.padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Row(Modifier.padding(6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             visibleItems.forEach { navItem ->
                 val active = selected == navItem.index
@@ -384,7 +407,7 @@ fun ExpressiveLoading(label: String) {
 
 @Composable
 fun ContactAvatar(name: String, modifier: Modifier = Modifier, large: Boolean = false, number: String = "") {
-    val photo = rememberCallerPhoto(number, if (large) 256 else 128)
+    val photo = rememberCallerPhoto(number, if (large) 256 else 128, name = name)
     val colors = MaterialTheme.colorScheme
     val (container, foreground) = when ((name.hashCode() and Int.MAX_VALUE) % 3) {
         0 -> colors.primaryContainer to colors.onPrimaryContainer

@@ -42,12 +42,18 @@
         <item>@string/caller_screen_style_fullscreen</item>
         <item>@string/caller_screen_style_cookie</item>
         <item>@string/caller_screen_style_hyperos</item>
+        <item>@string/caller_screen_style_oneui9</item>
+        <item>@string/caller_screen_style_coloros17</item>
+        <item>@string/caller_screen_style_nos_redesign</item>
     </string-array>
 
     <string-array name="caller_screen_style_values" translatable="false">
         <item>fullscreen</item>
         <item>cookie</item>
         <item>hyperos</item>
+        <item>oneui9</item>
+        <item>coloros17</item>
+        <item>nos_redesign</item>
     </string-array>
 
     <string-array name="nav_item_entries">
