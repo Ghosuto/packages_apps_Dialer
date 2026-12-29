@@ -21,25 +21,40 @@ package com.android.dialer.expressive
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.database.ContentObserver
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract.PhoneLookup
 import android.provider.VoicemailContract.Voicemails
 import android.text.format.DateUtils
+import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.android.dialer.R
@@ -47,6 +62,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import kotlinx.coroutines.*
+import kotlin.math.abs
 
 data class VoiceMessage(
     val id: Long,
@@ -80,9 +96,64 @@ private fun lookupContactName(context: Context, number: String): String? {
     }
 }
 
+private val VOICEMAIL_SPEEDS = listOf(1f, 1.5f, 2f)
+
+private fun formatSpeed(speed: Float): String = when (speed) {
+    1f -> "1×"
+    1.5f -> "1.5×"
+    else -> "2×"
+}
+
+private fun applyVoicemailAudioOutput(audioManager: AudioManager?, useSpeaker: Boolean) {
+    if (audioManager == null) return
+    runCatching {
+        if (useSpeaker) {
+            audioManager.mode = AudioManager.MODE_NORMAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            }
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+        } else {
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val earpiece = audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                }
+                if (earpiece != null) {
+                    audioManager.setCommunicationDevice(earpiece)
+                }
+            }
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+        }
+    }
+}
+
+private fun releaseVoicemailAudioOutput(audioManager: AudioManager?) {
+    if (audioManager == null) return
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.clearCommunicationDevice()
+        }
+        @Suppress("DEPRECATION")
+        audioManager.isSpeakerphoneOn = false
+        audioManager.mode = AudioManager.MODE_NORMAL
+    }
+}
+
 @Composable
-fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bottomInset: Dp = 0.dp) {
+fun VoicemailScreen(
+    onCallVoicemail: () -> Unit = {},
+    onSettings: () -> Unit,
+    onCall: (String) -> Unit = {},
+    bottomInset: Dp = 0.dp
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val audioManager = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
     var messages by remember { mutableStateOf<List<VoiceMessage>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var unavailable by remember { mutableStateOf(false) }
@@ -92,6 +163,9 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
     var preparing by remember { mutableStateOf<Long?>(null) }
     var playbackError by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var useSpeaker by remember { mutableStateOf(true) }
+    var speedIndex by remember { mutableIntStateOf(0) }
+    val playbackSpeed = VOICEMAIL_SPEEDS[speedIndex]
 
     var currentPositionMs by remember { mutableIntStateOf(0) }
     var totalDurationMs by remember { mutableIntStateOf(0) }
@@ -119,6 +193,91 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
             }
             previous?.release()
         } catch (_: Exception) {}
+        releaseVoicemailAudioOutput(audioManager)
+    }
+
+    fun deleteMessage(message: VoiceMessage) {
+        if (activeId == message.id) {
+            stopPlayback(fullReset = true)
+        }
+        messages = messages.filter { it.id != message.id }
+        val appContext = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            try {
+                val values = ContentValues().apply {
+                    put(Voicemails.DELETED, "1")
+                }
+                appContext.contentResolver.update(message.uri, values, null, null)
+                appContext.contentResolver.delete(message.uri, null, null)
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun shareMessage(message: VoiceMessage) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/*"
+                putExtra(Intent.EXTRA_STREAM, message.uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, context.getString(R.string.expressive_voicemail_share)))
+        } catch (_: Exception) {
+            Toast.makeText(context, R.string.expressive_voicemail_share_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun startPlayback(message: VoiceMessage, speaker: Boolean, seekToMs: Int = 0) {
+        stopPlayback(fullReset = true)
+        activeId = message.id
+        preparing = message.id
+        playbackError = false
+        totalDurationMs = (message.duration * 1000).toInt().coerceAtLeast(1000)
+        applyVoicemailAudioOutput(audioManager, speaker)
+        try {
+            val next = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(if (speaker) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(context, message.uri)
+                setOnPreparedListener { mp ->
+                    if (player === mp && activeId == message.id) {
+                        if (seekToMs > 0) runCatching { mp.seekTo(seekToMs) }
+                        runCatching { mp.playbackParams = mp.playbackParams.setSpeed(VOICEMAIL_SPEEDS[speedIndex]) }
+                        mp.start()
+                        isPlaying = true
+                        preparing = null
+                        if (mp.duration > 0) {
+                            totalDurationMs = mp.duration
+                        }
+                    }
+                }
+                setOnCompletionListener { mp ->
+                    if (player === mp) {
+                        isPlaying = false
+                        currentPositionMs = 0
+                        seekPositionMs = 0f
+                        try {
+                            mp.seekTo(0)
+                        } catch (_: Exception) {}
+                    }
+                }
+                setOnErrorListener { failed, _, _ ->
+                    if (player === failed) {
+                        stopPlayback(fullReset = true)
+                        playbackError = true
+                    }
+                    true
+                }
+                prepareAsync()
+            }
+            player = next
+        } catch (_: Exception) {
+            stopPlayback(fullReset = true)
+            playbackError = true
+        }
     }
 
     LaunchedEffect(isPlaying) {
@@ -178,6 +337,7 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                         null,
                         "${Voicemails.DATE} DESC"
                     )?.use { c ->
+                        val nameCache = HashMap<String, String?>()
                         while (c.moveToNext()) {
                             val id = c.getLong(0)
                             val number = c.getString(1).orEmpty()
@@ -185,7 +345,7 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                             val duration = c.getLong(3)
                             val transcript = c.getString(4).orEmpty()
                             val available = c.getInt(5) != 0
-                            val name = lookupContactName(context, number)
+                            val name = nameCache.getOrPut(number) { lookupContactName(context, number) }
                             add(VoiceMessage(id, number, name, date, duration, transcript, available))
                         }
                     }
@@ -233,11 +393,59 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
             val title = message.name
                 ?: message.number.takeIf { it.isNotBlank() && it != "Unknown" }
                 ?: stringResource(R.string.expressive_unknown)
+            val callableNumber = message.number.takeIf { it.isNotBlank() && it != "Unknown" }
+            val swipe = rememberSpringSwipeState()
+            val currentMessage by rememberUpdatedState(message)
 
-            Surface(
-                shape = cardShape,
-                color = cardColor
-            ) {
+            BoxWithConstraints(Modifier.fillMaxWidth().animateItem(placementSpec = null).clip(cardShape)) {
+                val width = with(density) { maxWidth.toPx() }
+                val threshold = with(density) { (maxWidth * .3f).coerceIn(72.dp, 112.dp).toPx() }
+                val direction = swipeDirection(swipe.distance, threshold, positiveEnabled = false, negativeEnabled = true)
+                LaunchedEffect(direction) {
+                    if (swipe.dragging && direction != 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                val progress = (abs(swipe.offset) / threshold).coerceIn(0f, 1f)
+                val actionScale by animateFloatAsState(if (direction != 0) 1.08f else .9f,
+                    MaterialTheme.motionScheme.fastSpatialSpec(), label = "voicemail swipe feedback")
+                if (progress > 0f && swipe.offset < 0f) {
+                    Surface(
+                        Modifier.matchParentSize(),
+                        shape = cardShape,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                            Column(
+                                Modifier.align(AbsoluteAlignment.CenterRight)
+                                    .graphicsLayer { alpha = progress; scaleX = actionScale; scaleY = actionScale }
+                                    .clearAndSetSemantics {},
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Symbol(DialerSymbol.Delete)
+                                Text(stringResource(R.string.expressive_delete), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth()
+                        .springSwipe(
+                            swipe,
+                            Orientation.Horizontal,
+                            threshold,
+                            positiveEnabled = false,
+                            negativeEnabled = true
+                        ) { action, velocity ->
+                            if (action == -1) {
+                                swipe.settle(-width, velocity) { deleteMessage(currentMessage) }
+                            } else {
+                                swipe.settle(velocity = velocity)
+                            }
+                        }
+                        .graphicsLayer { translationX = swipe.offset },
+                    shape = cardShape,
+                    color = cardColor
+                ) {
                 Column(
                     Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -325,10 +533,10 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilledTonalButton(
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -339,11 +547,16 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                                         try {
                                             player?.pause()
                                             isPlaying = false
+                                            releaseVoicemailAudioOutput(audioManager)
                                         } catch (_: Exception) {
                                             stopPlayback(fullReset = true)
                                         }
                                     } else {
                                         try {
+                                            applyVoicemailAudioOutput(audioManager, useSpeaker)
+                                            runCatching {
+                                                player?.let { it.playbackParams = it.playbackParams.setSpeed(playbackSpeed) }
+                                            }
                                             player?.start()
                                             isPlaying = true
                                         } catch (_: Exception) {
@@ -351,54 +564,7 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                                         }
                                     }
                                 } else {
-                                    stopPlayback(fullReset = true)
-                                    activeId = message.id
-                                    preparing = message.id
-                                    playbackError = false
-                                    totalDurationMs = (message.duration * 1000).toInt().coerceAtLeast(1000)
-                                    try {
-                                        val next = MediaPlayer().apply {
-                                            setAudioAttributes(
-                                                AudioAttributes.Builder()
-                                                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                                                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                                    .build()
-                                            )
-                                            setDataSource(context, message.uri)
-                                            setOnPreparedListener { mp ->
-                                                if (activeId == message.id) {
-                                                    mp.start()
-                                                    isPlaying = true
-                                                    preparing = null
-                                                    if (mp.duration > 0) {
-                                                        totalDurationMs = mp.duration
-                                                    }
-                                                }
-                                            }
-                                            setOnCompletionListener { mp ->
-                                                if (player === mp) {
-                                                    isPlaying = false
-                                                    currentPositionMs = 0
-                                                    seekPositionMs = 0f
-                                                    try {
-                                                        mp.seekTo(0)
-                                                    } catch (_: Exception) {}
-                                                }
-                                            }
-                                            setOnErrorListener { failed, _, _ ->
-                                                if (player === failed) {
-                                                    stopPlayback(fullReset = true)
-                                                    playbackError = true
-                                                }
-                                                true
-                                            }
-                                            prepareAsync()
-                                        }
-                                        player = next
-                                    } catch (_: Exception) {
-                                        stopPlayback(fullReset = true)
-                                        playbackError = true
-                                    }
+                                    startPlayback(message, useSpeaker)
                                 }
                             },
                             enabled = message.available
@@ -416,24 +582,83 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                             )
                         }
 
+                        if (isCurrentActive) {
+                            val speedLabel = formatSpeed(playbackSpeed)
+                            val speedDescription = stringResource(R.string.expressive_voicemail_speed, speedLabel)
+                            FilledTonalButton(
+                                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                                    contentDescription = speedDescription
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                onClick = {
+                                    speedIndex = (speedIndex + 1) % VOICEMAIL_SPEEDS.size
+                                    val nextSpeed = VOICEMAIL_SPEEDS[speedIndex]
+                                    runCatching {
+                                        player?.let { mp ->
+                                            val wasPlaying = mp.isPlaying
+                                            mp.playbackParams = mp.playbackParams.setSpeed(nextSpeed)
+                                            if (!wasPlaying && mp.isPlaying) mp.pause()
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(speedLabel, style = MaterialTheme.typography.labelLargeEmphasized)
+                            }
+
+                            FilledTonalIconButton(
+                                modifier = Modifier.size(48.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    val nextSpeaker = !useSpeaker
+                                    useSpeaker = nextSpeaker
+                                    if (isPlaying) {
+                                        val resumeAt = runCatching { player?.currentPosition ?: currentPositionMs }.getOrDefault(currentPositionMs)
+                                        startPlayback(message, nextSpeaker, seekToMs = resumeAt)
+                                    } else {
+                                        applyVoicemailAudioOutput(audioManager, nextSpeaker)
+                                    }
+                                },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (useSpeaker) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (useSpeaker) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.onSurface
+                                )
+                            ) {
+                                Symbol(
+                                    if (useSpeaker) DialerSymbol.Speaker else DialerSymbol.Phone,
+                                    stringResource(if (useSpeaker) R.string.expressive_speaker else R.string.expressive_earpiece)
+                                )
+                            }
+                        }
+
+                        if (callableNumber != null) {
+                            FilledTonalIconButton(
+                                modifier = Modifier.size(48.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    stopPlayback(fullReset = true)
+                                    onCall(callableNumber)
+                                }
+                            ) {
+                                Symbol(DialerSymbol.Phone, stringResource(R.string.expressive_call_person, title))
+                            }
+                        }
+
+                        if (message.available) {
+                            FilledTonalIconButton(
+                                modifier = Modifier.size(48.dp),
+                                shape = CircleShape,
+                                onClick = { shareMessage(message) }
+                            ) {
+                                Symbol(DialerSymbol.Share, stringResource(R.string.expressive_voicemail_share))
+                            }
+                        }
+
                         FilledTonalIconButton(
                             modifier = Modifier.size(48.dp),
                             shape = CircleShape,
-                            onClick = {
-                                if (isCurrentActive) {
-                                    stopPlayback(fullReset = true)
-                                }
-                                messages = messages.filter { it.id != message.id }
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    try {
-                                        val values = ContentValues().apply {
-                                            put(Voicemails.DELETED, "1")
-                                        }
-                                        context.contentResolver.update(message.uri, values, null, null)
-                                        context.contentResolver.delete(message.uri, null, null)
-                                    } catch (_: Exception) {}
-                                }
-                            },
+                            onClick = { deleteMessage(message) },
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -449,6 +674,7 @@ fun VoicemailScreen(onCallVoicemail: () -> Unit = {}, onSettings: () -> Unit, bo
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                }
                 }
             }
         }

@@ -182,6 +182,9 @@
     <string name="expressive_voicemail_body">Voicemail messages appear here when visual voicemail is supported and set up with your carrier.</string>
     <string name="expressive_voicemail_download">Audio is not downloaded yet. Call voicemail to listen.</string>
     <string name="expressive_playback_failed">Couldn’t play this message. Try calling voicemail.</string>
+    <string name="expressive_voicemail_speed">Playback speed %1$s</string>
+    <string name="expressive_voicemail_share">Share voicemail</string>
+    <string name="expressive_voicemail_share_failed">Couldn’t share this voicemail.</string>
     <string name="expressive_play">Play</string>
     <string name="expressive_pause">Pause</string>
     <string name="expressive_stop">Stop</string>

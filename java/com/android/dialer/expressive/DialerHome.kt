@@ -254,7 +254,7 @@ fun DialerHome(
                     loading -> ExpressiveLoading(stringResource(R.string.expressive_loading))
                     error -> EmptyDialerState(DialerSymbol.History, stringResource(R.string.expressive_load_failed),
                         stringResource(R.string.expressive_try_again), stringResource(R.string.expressive_retry), onRetry)
-                    page == 4 -> VoicemailScreen(onVoicemail, onSettings, bottomInset = bottomClearance)
+                    page == 4 -> VoicemailScreen(onVoicemail, onSettings, onCall = onCall, bottomInset = bottomClearance)
                     page == 0 && !data.callsAllowed && data.calls.none { it.voipPackage != null } ||
                         page in 2..3 && !data.contactsAllowed ->
                         EmptyDialerState(DialerSymbol.People, stringResource(R.string.expressive_permission_title),
