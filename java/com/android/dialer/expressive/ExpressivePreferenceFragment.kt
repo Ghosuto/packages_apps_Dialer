@@ -244,6 +244,10 @@ private fun preferenceSymbol(pref: Preference): DialerSymbol {
 
 @Composable
 private fun PreferenceDialog(pref: Preference, dismiss: () -> Unit, changed: () -> Unit) {
+    if (pref is ListPreference && (pref.key == CallerScreenStylePreferences.KEY || pref.key == "incoming_call_style")) {
+        StylePreviewPickerSheet(pref, dismiss, changed)
+        return
+    }
     var text by remember(pref) { mutableStateOf((pref as? EditTextPreference)?.text.orEmpty()) }
     var values by remember(pref) { mutableStateOf((pref as? MultiSelectListPreference)?.values.orEmpty().toSet()) }
     AlertDialog(onDismissRequest = dismiss,
