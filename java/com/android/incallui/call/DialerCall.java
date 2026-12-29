@@ -607,7 +607,7 @@ public class DialerCall implements VideoTechListener {
       callCapableAccounts =
           TelecomUtil.getCallCapablePhoneAccounts(
               context,
-              PhoneAccount.SCHEME_SIP.equals(scheme) ? PhoneAccount.SCHEME_SIP : PhoneAccount.SCHEME_TEL);
+              isSipScheme(scheme) ? scheme : PhoneAccount.SCHEME_TEL);
       countryIso = GeoUtil.getCurrentCountryIso(context);
     }
     Trace.endSection();
@@ -1359,13 +1359,17 @@ public class DialerCall implements VideoTechListener {
     telecomCall.reject(rejectWithMessage, message);
   }
 
+  private static boolean isSipScheme(@Nullable String scheme) {
+    return PhoneAccount.SCHEME_SIP.equals(scheme) || "sips".equals(scheme);
+  }
+
   /** Return the string label to represent the call provider */
   public String getCallProviderLabel() {
     if (callProviderLabel == null) {
       PhoneAccount account = getPhoneAccount();
       if (account != null && !TextUtils.isEmpty(account.getLabel())) {
         Uri address = getHandle();
-        if ((address != null && PhoneAccount.SCHEME_SIP.equals(address.getScheme()))
+        if ((address != null && isSipScheme(address.getScheme()))
             || (callCapableAccounts != null && callCapableAccounts.size() > 1)) {
           callProviderLabel = account.getLabel().toString();
         }

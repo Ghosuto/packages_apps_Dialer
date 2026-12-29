@@ -20,10 +20,16 @@ package com.android.dialer.expressive
 import android.Manifest
 import android.content.Intent
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.PhoneLookup
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -77,6 +83,11 @@ import com.android.dialer.callstats.CallStatsQueryHandler
 import com.android.dialer.phonenumbercache.ContactInfo
 import com.android.dialer.util.PermissionsUtil
 import java.util.Calendar
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CallStatsActivity : FragmentActivity(), CallStatsQueryHandler.Listener {
     private var details by mutableStateOf<List<CallStatsDetails>>(emptyList())
@@ -86,6 +97,7 @@ class CallStatsActivity : FragmentActivity(), CallStatsQueryHandler.Listener {
     private var selectedRange by mutableStateOf(DateRange.ALL_TIME)
     private var selectedType by mutableStateOf(CallType.ALL)
     private lateinit var queryHandler: CallStatsQueryHandler
+    private var resolveJob: Job? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
@@ -129,18 +141,79 @@ class CallStatsActivity : FragmentActivity(), CallStatsQueryHandler.Listener {
     }
 
     override fun onDestroy() {
+        resolveJob?.cancel()
         contentResolver.unregisterContentObserver(callLogObserver)
         super.onDestroy()
     }
 
     override fun onCallsFetched(calls: Map<ContactInfo, CallStatsDetails>) {
         val values = calls.values.toList()
-        details = values
-        total = CallStatsDetails(null, 0, null, null, null, null, null, 0).also { summary ->
-            values.forEach(summary::mergeWith)
+        resolveJob?.cancel()
+        resolveJob = lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) { resolveContactNames(values) }
+            details = resolved
+            total = CallStatsDetails(null, 0, null, null, null, null, null, 0).also { summary ->
+                resolved.forEach(summary::mergeWith)
+            }
+            loading = false
         }
-        loading = false
     }
+
+    private fun resolveContactNames(items: List<CallStatsDetails>): List<CallStatsDetails> {
+        if (items.isEmpty() || !PermissionsUtil.hasPermission(this, Manifest.permission.READ_CONTACTS)) {
+            return items
+        }
+        val telephony = getSystemService(TelephonyManager::class.java)
+        val country = (telephony?.networkCountryIso?.takeIf { it.isNotBlank() }
+            ?: telephony?.simCountryIso?.takeIf { it.isNotBlank() }
+            ?: Locale.getDefault().country).uppercase(Locale.ROOT)
+        val contactNames = mutableMapOf<String, String>()
+        runCatching {
+            contentResolver.query(
+                Phone.CONTENT_URI,
+                arrayOf(Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER),
+                null,
+                null,
+                "${Phone.IS_SUPER_PRIMARY} DESC, ${Phone.IS_PRIMARY} DESC, ${Phone._ID} ASC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0)?.trim().orEmpty()
+                    val number = cursor.getString(1).orEmpty()
+                    if (name.isBlank() || number.isBlank()) continue
+                    val key = recentNumberKey(number, country).ifBlank { number }
+                    contactNames.putIfAbsent(key, name)
+                    if (!PhoneNumberUtils.isUriNumber(number)) {
+                        val network = PhoneNumberUtils.extractNetworkPortion(key)
+                        if (network.isNotBlank()) contactNames.putIfAbsent(network, name)
+                    }
+                }
+            }
+        }
+        items.forEach { item ->
+            val number = item.number?.trim().orEmpty()
+            if (number.isBlank() || item.numberPresentation != CallLog.Calls.PRESENTATION_ALLOWED) return@forEach
+            val key = recentNumberKey(number, country).ifBlank { number }
+            var matched = contactNames[key]
+            if (matched == null && !PhoneNumberUtils.isUriNumber(number)) {
+                matched = contactNames[PhoneNumberUtils.extractNetworkPortion(key)]
+            }
+            if (matched == null) {
+                matched = lookupContactNameByFilter(number)
+            }
+            if (!matched.isNullOrBlank()) {
+                item.name = matched
+                item.displayName = matched
+            }
+        }
+        return items
+    }
+
+    private fun lookupContactNameByFilter(number: String): String? = runCatching {
+        val uri = Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        contentResolver.query(uri, arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    }.getOrNull()
 
     private fun loadCalls() {
         if (!permissionGranted) return
@@ -223,9 +296,15 @@ private fun CallStatsScreen(
                 CallType.OUTGOING -> CallMetric(item.outgoingCount, item.outDuration)
                 CallType.MISSED -> CallMetric(item.missedCount, 0)
             }
+            val displayNum = item.displayNumber?.takeIf(String::isNotBlank)
+                ?: item.number?.takeIf(String::isNotBlank).orEmpty()
             val name = item.displayName?.takeIf(String::isNotBlank)
+                ?: item.name?.takeIf(String::isNotBlank)
+                ?: displayNum.takeIf {
+                    it.isNotBlank() && item.numberPresentation == CallLog.Calls.PRESENTATION_ALLOWED
+                }
                 ?: context.getString(R.string.call_statistics_unknown)
-            ContactMetric(item, name, item.displayNumber ?: item.number.orEmpty(), metric)
+            ContactMetric(item, name, displayNum, metric)
         }.filter { it.metric.count > 0 }
     }
     val summary = remember(total, type) {

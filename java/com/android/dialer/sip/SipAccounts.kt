@@ -66,9 +66,11 @@ internal object SipAccounts {
 
     @Synchronized
     fun load(context: Context): SipSettings {
+        val file = storage(context)
         val data = try {
-            storage(context).readFully()
-        } catch (_: FileNotFoundException) {
+            file.readFully()
+        } catch (error: FileNotFoundException) {
+            if (file.baseFile.exists()) throw error
             return SipSettings()
         }
         val cipher = Cipher.getInstance(CIPHER).apply {

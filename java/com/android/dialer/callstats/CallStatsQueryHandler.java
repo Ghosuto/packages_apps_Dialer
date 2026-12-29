@@ -185,6 +185,12 @@ public class CallStatsQueryHandler extends AsyncQueryHandler {
             accountHandle, info, countryIso, geocode, date);
         infos.add(info);
         calls.add(pending);
+      } else if ((pending.name == null || pending.name.isEmpty())) {
+        final String cachedName = cursor.getString(CallStatsQuery.CACHED_NAME);
+        if (cachedName != null && !cachedName.isEmpty()) {
+          pending.name = cachedName;
+          pending.displayName = cachedName;
+        }
       }
 
       pending.addTimeOrMissed(callType, duration);
@@ -216,6 +222,11 @@ public class CallStatsQueryHandler extends AsyncQueryHandler {
 
         if (phoneNumbersEqual(currentFormattedNumber, innerNumber)) {
           outerItem.mergeWith(innerItem);
+          if ((outerItem.name == null || outerItem.name.isEmpty())
+              && innerItem.name != null && !innerItem.name.isEmpty()) {
+            outerItem.name = innerItem.name;
+            outerItem.displayName = innerItem.displayName;
+          }
           //make sure we're not counting twice in case we're dealing with
           //multiple different formats
           innerItem.reset();

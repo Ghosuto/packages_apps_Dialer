@@ -72,10 +72,11 @@ internal fun RecentCallCard(
     val expandedLabel = stringResource(if (expanded) R.string.expressive_collapse_calls else R.string.expressive_expand_calls)
     val deleteLabel = stringResource(R.string.expressive_delete_history)
     val actionsLabel = stringResource(R.string.expressive_number_actions)
+    val canSwipeCall = call.callable || call.voipPackage != null
     BoxWithConstraints(modifier.fillMaxWidth().clip(shape)) {
         val width = with(density) { maxWidth.toPx() }
         val threshold = with(density) { (maxWidth * .3f).coerceIn(72.dp, 112.dp).toPx() }
-        val direction = swipeDirection(swipe.distance, threshold, positiveEnabled = call.callable)
+        val direction = swipeDirection(swipe.distance, threshold, positiveEnabled = canSwipeCall)
         LaunchedEffect(direction) {
             if (swipe.dragging && direction != 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
@@ -84,7 +85,7 @@ internal fun RecentCallCard(
             MaterialTheme.motionScheme.fastSpatialSpec(), label = "swipe feedback")
         val calling = swipe.offset > 0
         val colors = MaterialTheme.colorScheme
-        if (progress > 0f && (!calling || call.callable)) Surface(
+        if (progress > 0f && (!calling || canSwipeCall)) Surface(
             Modifier.matchParentSize(), shape = shape,
             color = if (calling) AnswerGreen else colors.errorContainer,
             contentColor = if (calling) Color.White else colors.onErrorContainer
@@ -101,7 +102,7 @@ internal fun RecentCallCard(
         }
         Surface(Modifier.fillMaxWidth()
             .springSwipe(swipe, Orientation.Horizontal, threshold, enabled = !deleting,
-                positiveEnabled = call.callable) { action, velocity ->
+                positiveEnabled = canSwipeCall) { action, velocity ->
                 when (action) {
                     -1 -> {
                         deleting = true

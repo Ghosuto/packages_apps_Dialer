@@ -42,10 +42,14 @@ class SipConnectionService : ConnectionService() {
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest
     ): Connection {
-        val target = request.address?.takeIf {
-            it.scheme == PhoneAccount.SCHEME_SIP || it.scheme == "sips"
+        val address = request.address
+        val target = address?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let { destination ->
+            when (address.scheme) {
+                PhoneAccount.SCHEME_SIP -> "sip:$destination"
+                "sips" -> "sips:$destination"
+                else -> null
+            }
         }
-            ?.schemeSpecificPart
         val id = request.accountHandle?.id
         if (id == null || target.isNullOrBlank() ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
